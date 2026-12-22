@@ -121,6 +121,74 @@
     return Array.from({ length: end - start + 1 }, (_, i) => round1((start + i) * step * 10) / 10);
   }
 
+  // 0 = Monday ... 6 = Sunday
+  function weekday(s) { return (parseDay(s).getDay() + 6) % 7; }
+
+  // A month laid out Monday-first: nulls pad the first and last week.
+  function monthGrid(y, m) {
+    const first = dayString(new Date(y, m, 1, 12)), n = new Date(y, m + 1, 0).getDate();
+    const cells = Array(weekday(first)).fill(null);
+    for (let i = 0; i < n; i++) cells.push(addDays(first, i));
+    while (cells.length % 7) cells.push(null);
+    return cells;
+  }
+
+  // A routine day counts as planned once it has a name or an exercise.
+  const isPlanned = day => !!day && (!!day.label || (Array.isArray(day.ex) && day.ex.length > 0));
+
+  // What is planned on a date. A one-off change for that date (overrides) wins over the weekly routine,
+  // and a routine day only applies from the date it was set up (since).
+  function planFor(s, plan, overrides = {}) {
+    const o = overrides[s];
+    if (o) return { day: o.skip ? null : o, once: true, skip: !!o.skip };
+    const day = plan[weekday(s)];
+    return { day: isPlanned(day) && !(day.since && s < day.since) ? day : null, once: false, skip: false };
+  }
+
+  // done: a workout was logged. skipped: skipped for that date only. missed: planned, past, nothing logged.
+  function dayStatus(s, today, plan, workouts, overrides = {}) {
+    if (workouts.some(w => w.date === s)) return 'done';
+    const p = planFor(s, plan, overrides);
+    if (p.skip) return 'skipped';
+    if (!isPlanned(p.day)) return 'rest';
+    return s < today ? 'missed' : 'planned';
+  }
+
+  // True once every set of every exercise is ticked.
+  const allSetsDone = ex => ex.length > 0 && ex.every(e => e.sets.length > 0 && e.sets.every(s => s.done));
+
+  function duration(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+
+  const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+  // One planned day. Targets are kept as typed numbers or ''.
+  function cleanDay(d) {
+    const val = v => { const n = num(v); return n === null ? '' : String(n); };
+    d = d && typeof d === 'object' ? d : {};
+    return {
+      label: typeof d.label === 'string' ? d.label.slice(0, 40) : '',
+      ...(isDay(d.since) ? { since: d.since } : {}),
+      ex: (Array.isArray(d.ex) ? d.ex : []).filter(e => e && typeof e.name === 'string')
+        .map(e => ({ name: e.name.slice(0, 60), sets: val(e.sets), w: val(e.w), r: val(e.r), m: val(e.m), d: val(e.d) })),
+    };
+  }
+
+  // Seven routine days, Monday first.
+  const cleanPlan = p => Array.from({ length: 7 }, (_, i) => cleanDay(Array.isArray(p) ? p[i] : null));
+
+  // One-off changes keyed by date: { skip: true } or a planned day.
+  function cleanOverrides(o) {
+    const out = {};
+    if (o && typeof o === 'object' && !Array.isArray(o))
+      for (const [k, v] of Object.entries(o))
+        if (isDay(k) && v && typeof v === 'object') out[k] = v.skip ? { skip: true } : cleanDay(v);
+    return out;
+  }
+
   // Checks a backup file and keeps only fields the app understands.
   function cleanBackup(data) {
     if (!data || data.app !== 'workout-tracker' || !Array.isArray(data.workouts)) throw new Error('Not a workout backup');
@@ -135,15 +203,20 @@
         .filter(w => w && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && Array.isArray(w.ex))
         .map(w => ({
           id: String(w.id), date: w.date, at: Number(w.at) || 0,
+          ...(num(w.dur) ? { dur: num(w.dur) } : {}),
+          ...(typeof w.label === 'string' && w.label ? { label: w.label.slice(0, 40) } : {}),
           ex: w.ex.filter(e => e && typeof e.name === 'string' && Array.isArray(e.sets)).map(e => ({
             name: e.name,
             sets: e.sets.map(s => ({ w: num(s.w), r: num(s.r), m: num(s.m), d: num(s.d), u: unit(s.u) })),
           })),
         })),
+      plan: Array.isArray(data.plan) ? cleanPlan(data.plan) : null,
+      overrides: cleanOverrides(data.overrides),
     };
   }
 
   const api = { EXERCISES, METRICS, num, convert, dayString, parseDay, addDays, weekStart, validSet, metric, byDate,
-    series, lastSets, records, weekStreak, weeklyCounts, ticks, cleanBackup };
+    series, lastSets, records, weekStreak, weeklyCounts, ticks, cleanBackup,
+    weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, cleanPlan, cleanOverrides };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

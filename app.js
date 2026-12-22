@@ -9,12 +9,18 @@ const niceDay = (s, opts = { weekday: 'short', month: 'short', day: 'numeric' })
   return L.parseDay(s).toLocaleDateString('en-US', opts);
 };
 
-const state = { unit: 'lb', custom: [], workouts: [], draft: null, lastBackup: null };
-const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '' };
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const state = { unit: 'lb', custom: [], workouts: [], plan: L.cleanPlan(null), overrides: {}, draft: null, lastBackup: null };
+const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null };
 let loadFailed = false;
+// One-shot animations, applied by the next render() and then cleared.
+const fx = { enter: false, pop: null, celebrate: false, newEx: false, month: 0 };
+const buzz = p => navigator.vibrate && navigator.vibrate(p); // a small tap on phones that support it
 
 try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); }
 catch (e) { loadFailed = true; } // keep unreadable data in place instead of overwriting it
+state.plan = L.cleanPlan(state.plan);
+state.overrides = L.cleanOverrides(state.overrides);
 
 function save() {
   if (loadFailed) { toast('Saved data could not be read, so changes are not being saved'); return false; }
@@ -37,6 +43,15 @@ function setText(kind, s) {
   if (kind === 'body') return w ? `${s.r} (+${fmt(w)})` : `${s.r}`;
   return `${fmt(w || 0)}×${s.r}`;
 }
+// "3 × 10 @ 135 lb" for a planned target; empty when nothing was planned.
+function targetText(name, t) {
+  const n = k => L.num(t[k]), kind = kindOf(name);
+  if (kind === 'cardio') return [n('m') ? `${fmt(n('m'))} min` : '', n('d') ? `${fmt(n('d'))} mi` : ''].filter(Boolean).join(', ');
+  const sets = n('sets'), r = n('r'), w = n('w');
+  let out = sets && r ? `${fmt(sets)} × ${fmt(r)}` : sets ? `${fmt(sets)} sets` : r ? `${fmt(r)} reps` : '';
+  if (w) out += `${out ? ' ' : ''}${kind === 'body' ? '+' : '@ '}${fmt(w)} ${state.unit}`;
+  return out;
+}
 const setsText = (name, sets) => sets.map(s => setText(kindOf(name), s)).join(kindOf(name) === 'cardio' ? ' · ' : ', ');
 
 let toastTimer;
@@ -50,9 +65,34 @@ function toast(msg) {
 
 const blankSet = () => ({ w: '', r: '', m: '', d: '', done: false });
 
-function startDraft(names = []) {
-  state.draft = { id: null, date: today(), at: Date.now(), rest: null, ex: [] };
-  names.forEach(addExercise);
+function startDraft(names = [], label = '') {
+  state.draft = { id: null, date: today(), at: Date.now(), rest: null, started: null, ended: null, label, ex: [] };
+  names.forEach(n => addExercise(n));
+}
+
+// Starts a workout from what is planned on a date: its exercises, set counts and target numbers.
+function startPlan(date) {
+  const p = L.planFor(date, state.plan, state.overrides).day;
+  startDraft([], p.label);
+  for (const e of p.ex) {
+    addExercise(e.name);
+    const ex = state.draft.ex[state.draft.ex.length - 1], n = L.num(e.sets);
+    if (n >= 1) ex.sets = Array.from({ length: Math.min(20, Math.round(n)) }, blankSet);
+    const t = {};
+    for (const f of ['sets', 'w', 'r', 'm', 'd']) if (L.num(e[f])) t[f] = L.num(e[f]);
+    if (Object.keys(t).length) ex.target = t;
+  }
+}
+
+const elapsed = d => ((d.ended || Date.now()) - d.started) / 1000;
+
+// The workout clock stops the moment every set is ticked, and picks up again if one is unticked or added.
+function syncTimer() {
+  const d = state.draft;
+  if (!d || d.id || !d.started) return;
+  const done = L.allSetsDone(d.ex);
+  if (done && !d.ended) { d.ended = Date.now(); fx.celebrate = true; buzz([30, 60, 30]); toast(`All sets done. Workout time ${L.duration(elapsed(d))}`); }
+  else if (!done && d.ended) d.ended = null;
 }
 
 function addExercise(name) {
@@ -69,6 +109,7 @@ function hint(ex, i, field) {
     const same = last && last.sets[j] && last.sets[i] && shown(last.sets[j], field) === L.num(typed);
     return same ? shown(last.sets[i], field) : L.num(typed);
   }
+  if (ex.target && ex.target[field]) return ex.target[field];
   if (!last) return null;
   return shown(last.sets[Math.min(i, last.sets.length - 1)], field);
 }
@@ -84,20 +125,34 @@ function logView() {
   if (!state.draft) return startView();
   const d = state.draft;
   return `
-    <div class="row head"><h1>${d.id ? 'Edit workout' : 'Workout'}</h1>
+    <div class="row head"><h1>${d.id ? 'Edit workout' : d.label ? esc(d.label) : 'Workout'}</h1>
       <input type="date" id="date" aria-label="Workout date" value="${d.date}" max="${today()}"></div>
+    ${timerCard(d)}
     ${d.ex.map(exerciseCard).join('')}
     <button class="btn" data-act="pick">+ Add exercise</button>
     ${d.ex.length ? `<button class="btn primary" data-act="finish">${d.id ? 'Save changes' : 'Finish workout'}</button>` : ''}
-    <button class="btn bad" data-act="discard">${d.id ? 'Cancel editing' : 'Discard'}</button>
-    <p class="muted" id="rest" style="text-align:center;margin-top:12px"></p>`;
+    <button class="btn bad" data-act="discard">${d.id ? 'Cancel editing' : 'Discard'}</button>`;
+}
+
+function timerCard(d) {
+  if (d.id) return '';
+  if (!d.started) return `<div class="card"><button class="btn primary" data-act="timer-start">Start timer</button>
+    <p class="muted" style="text-align:center;margin-top:8px">Map out your exercises below, then start the clock when you begin.</p></div>`;
+  const sets = d.ex.flatMap(e => e.sets), done = sets.filter(x => x.done).length, pct = sets.length ? Math.round(done / sets.length * 100) : 0;
+  return `<div class="card timer-card${d.ended ? ' finished' : ''}">
+    <div class="row"><span><span class="muted">${d.ended ? 'Finished in' : '<i class="live"></i>Workout time'}</span>
+      <b id="clock" class="clock${d.ended ? ' up' : ''}">${L.duration(elapsed(d))}</b></span><span class="muted" id="rest"></span></div>
+    <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Sets done">
+      <div id="bar" data-pct="${pct}" style="width:${ui.lastPct ?? pct}%"></div></div>
+    <p class="muted small">${done} of ${sets.length} sets done</p></div>`;
 }
 
 function exerciseCard(ex, i) {
   const kind = kindOf(ex.name), fields = fieldsFor(kind);
   const last = L.lastSets(state.workouts, ex.name, state.draft.date, state.draft.id);
-  return `<section class="card">
+  return `<section class="card ex">
     <div class="row"><div><h2>${esc(ex.name)}</h2>
+      ${ex.target ? `<p class="muted plan-line">Plan: ${targetText(ex.name, ex.target)}</p>` : ''}
       <p class="muted">${last ? `Last time (${niceDay(last.date, { month: 'short', day: 'numeric' })}): ${setsText(ex.name, last.sets)}` : 'First time logging this'}</p></div>
       <button class="link bad" data-act="remove-ex" data-i="${i}" aria-label="Remove ${esc(ex.name)}">✕</button></div>
     <div class="sets">
@@ -122,9 +177,13 @@ function startView() {
     if (repeats.length === 4) break;
   }
   const stale = state.workouts.length >= 5 && (!state.lastBackup || L.addDays(state.lastBackup, 30) < today());
+  const tp = todayPlan().day, planned = L.isPlanned(tp);
   return `
     <div class="row head"><h1>Workouts</h1><button class="link" data-act="settings">Settings</button></div>
-    <button class="btn primary" data-act="start">Start workout</button>
+    ${planned ? `<section class="card"><p class="muted">Today's plan</p><h2>${esc(tp.label || 'Workout')}</h2>
+      <p class="muted">${tp.ex.length ? tp.ex.map(e => esc(e.name)).join(', ') : 'Choose your exercises at the gym'}</p>
+      <button class="btn primary" data-act="plan-start" data-date="${today()}" style="margin-top:12px">Set up ${esc(tp.label || "today's workout")}</button></section>` : ''}
+    <button class="btn${planned ? '' : ' primary'}" data-act="start">New workout</button>
     ${repeats.length ? `<h2 class="section">Repeat a workout</h2>
       ${repeats.map(({ w, names }) => `<button class="card item" data-act="repeat" data-id="${esc(w.id)}">
         <span><b>${names.map(esc).join(', ')}</b><span class="muted">Last done ${niceDay(w.date)}</span></span><span class="link row">Start</span></button>`).join('')}`
@@ -143,21 +202,25 @@ function finish() {
   if (!ex.length) return toast('Log at least one set first');
   const skipped = d.ex.length - ex.length;
   if (skipped && !confirm(`${skipped} exercise${skipped > 1 ? 's have' : ' has'} no logged sets and won't be saved. Finish anyway?`)) return;
-  const workout = { id: d.id || `${Date.now()}`, date: d.date, at: d.at, ex };
+  const dur = d.id ? d.dur : d.started ? Math.round(elapsed(d)) : null;
+  const workout = { id: d.id || `${Date.now()}`, date: d.date, at: d.at, ...(dur ? { dur } : {}), ...(d.label ? { label: d.label } : {}), ex };
   const before = { workouts: state.workouts, draft: d };
   state.workouts = state.workouts.filter(w => w.id !== workout.id).concat(workout);
   state.draft = null;
   if (!save()) { Object.assign(state, before); return; }
   const prs = L.records(state.workouts, workout, kindOf, state.unit);
-  ui.tab = d.id ? 'history' : 'log';
+  ui.tab = d.id ? 'history' : 'log'; fx.enter = true;
   render(); scrollTo(0, 0);
   toast(prs.length ? `Saved. New best: ${prs.join(', ')}` : 'Workout saved');
 }
 
-function pickSheet() {
+// forKey: a plan key (routine weekday or one-off date) to add to, or null for the open workout.
+function pickSheet(forKey = null) {
+  ui.pickFor = forKey;
   const used = new Map();
   state.workouts.forEach(w => w.ex.forEach(e => used.set(e.name, (used.get(e.name) || 0) + 1)));
-  openSheet(`<div class="row"><h2>Add exercise</h2><button class="link" data-act="close">Close</button></div>
+  openSheet(`<div class="row"><h2>Add exercise</h2>
+    ${forKey === null ? '<button class="link" data-act="close">Close</button>' : `<button class="link" data-act="plan-day" data-key="${forKey}">Back</button>`}</div>
     <input type="search" id="search" class="wide" placeholder="Search or type a new one" aria-label="Search exercises" maxlength="60">
     <div id="results"></div>`);
   const draw = () => {
@@ -246,7 +309,7 @@ function drawTrend(el, pts, unit) {
   const x = i => (span ? f.m.l + 8 + (t[i] - t[0]) / span * (f.W - f.m.l - f.m.r - 16) : (f.m.l + f.W - f.m.r) / 2);
   const short = { month: 'short', day: 'numeric' }, n = pts.length - 1;
   const dots = pts.length <= 20 ? pts.map((_, i) => i) : [n];
-  f.svg(`<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)} ${f.y(p.value)}`).join('')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  f.svg(`<path class="draw" pathLength="1" d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)} ${f.y(p.value)}`).join('')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
     <line class="cross" y1="${f.m.t}" y2="${230 - f.m.b}" stroke="var(--axis)" visibility="hidden"/>
     ${dots.map(i => `<circle cx="${x(i)}" cy="${f.y(pts[i].value)}" r="4" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>`).join('')}
     <circle class="spot" r="6" fill="var(--accent)" stroke="var(--card)" stroke-width="2" visibility="hidden"/>
@@ -270,7 +333,7 @@ function drawWeeks(el, data) {
   f.svg(data.map((d, i) => {
     if (!d.count) return '';
     const l = x(i) - w / 2, y = f.y(d.count);
-    return `<path class="bar" data-i="${i}" fill="var(--accent)" d="M${l} ${y0}V${y + 4}q0-4 4-4h${w - 8}q4 0 4 4V${y0}z"/>`;
+    return `<path class="bar grow" style="animation-delay:${i * 25}ms" data-i="${i}" fill="var(--accent)" d="M${l} ${y0}V${y + 4}q0-4 4-4h${w - 8}q4 0 4 4V${y0}z"/>`;
   }).join('') + `<text x="${f.m.l}" y="164">${label(data[0])}</text><text x="${f.W - f.m.r}" y="164" text-anchor="end">This week</text>`);
   hover(el, data.map((_, i) => x(i)), i => `Week of ${label(data[i])}: ${data[i].count}`, i =>
     el.querySelectorAll('.bar').forEach(b => b.setAttribute('opacity', i === null || Number(b.dataset.i) === i ? 1 : .4)));
@@ -289,12 +352,107 @@ function hover(el, xs, text, mark) {
   el.onpointerleave = () => { tip.hidden = true; mark(null); };
 }
 
+/* ---------- Planner ---------- */
+
+function planView() {
+  const [y, m] = ui.month.split('-').map(Number), t = today();
+  const title = new Date(y, m - 1, 1, 12).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  return `<div class="head"><h1>Planner</h1></div>
+    <section class="card">
+      <div class="row"><button class="link" data-act="month" data-n="-1" aria-label="Previous month">‹</button><h2>${title}</h2>
+        <button class="link" data-act="month" data-n="1" aria-label="Next month">›</button></div>
+      <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span class="h">${d}</span>`).join('')}
+        ${L.monthGrid(y, m - 1).map(s => (s ? calCell(s, t) : '<span></span>')).join('')}</div>
+      <p class="muted legend"><span><i class="dot done"></i>Done</span><span><i class="dot missed"></i>Missed</span><span><i class="dot planned"></i>Planned</span></p>
+      <p class="muted" style="font-size:13px;margin-top:4px">Tap a date to skip it or change it just once. <i>Italic</i> = changed for that day only.</p>
+    </section>
+    <h2 class="section">Weekly routine</h2>
+    <p class="muted" style="margin-bottom:10px">Repeats every week. Tap a day to choose its workout.</p>
+    ${DAYS.map((name, i) => { const p = state.plan[i]; return `<button class="card item" data-act="plan-day" data-key="${i}">
+      <span><b>${name}${p.label ? ` · ${esc(p.label)}` : ''}</b>
+        <span class="muted">${p.ex.length ? p.ex.map(e => esc(e.name)).join(', ') : p.label ? 'Exercises chosen at the gym' : 'Rest day'}</span></span>
+      <span class="link row">Edit</span></button>`; }).join('')}`;
+}
+
+// A plan key is a weekday ("0" = Monday) for the weekly routine, or a date for that day only.
+const isDate = key => String(key).length === 10;
+const planDay = key => (isDate(key) ? state.overrides[key] : state.plan[key]);
+const keyName = key => (isDate(key) ? `${niceDay(key, { weekday: 'long', month: 'short', day: 'numeric' })} only` : DAYS[key]);
+const copyDay = day => ({ label: day ? day.label : '', ex: day ? day.ex.map(e => ({ ...e })) : [] });
+const todayPlan = () => L.planFor(today(), state.plan, state.overrides);
+
+function calCell(s, t) {
+  const st = L.dayStatus(s, t, state.plan, state.workouts, state.overrides), p = L.planFor(s, state.plan, state.overrides);
+  const ws = state.workouts.filter(w => w.date === s);
+  const label = st === 'done' ? ((ws.find(w => w.label) || {}).label || ws[0].ex[0].name)
+    : st === 'skipped' ? 'Skipped' : st === 'rest' ? '' : p.day.label || 'Workout';
+  const word = { done: 'done', missed: 'missed', planned: 'planned', rest: 'rest day', skipped: 'skipped' }[st];
+  return `<button class="day ${st}${p.once ? ' once' : ''}${s === t ? ' today' : ''}" data-act="cal-day" data-date="${s}"
+    aria-label="${niceDay(s)}, ${word}${p.once && !p.skip ? ' (this day only)' : ''}${label && st !== 'skipped' ? `: ${esc(label)}` : ''}">
+    <span class="num">${Number(s.slice(8))}</span><span class="lbl">${esc(label)}</span></button>`;
+}
+
+function planCard(day, heading) {
+  return `<div class="card inset"><p class="muted">${heading}</p><h2>${esc(day.label || 'Workout')}</h2>
+    ${day.ex.length ? `<table>${day.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${targetText(e.name, e) || '<span class="muted">Decide on the day</span>'}</td></tr>`).join('')}</table>`
+      : '<p class="muted">Exercises chosen at the gym</p>'}</div>`;
+}
+
+function calDaySheet(s) {
+  const dow = L.weekday(s), routine = state.plan[dow], p = L.planFor(s, state.plan, state.overrides);
+  const ws = state.workouts.filter(w => w.date === s), usual = L.isPlanned(routine) ? esc(routine.label || 'a workout') : 'a rest day';
+  let plan;
+  if (p.skip) plan = `<div class="card inset"><p class="muted">Skipped this day only</p><p>Usually ${usual} (every ${DAYS[dow]}).</p></div>
+    <button class="btn" data-act="once-reset" data-date="${s}">Undo skip</button>`;
+  else if (p.once) plan = (L.isPlanned(p.day) ? planCard(p.day, 'Changed for this day only') : `<p class="muted section">Rest day, this day only.</p>`) +
+    `<button class="btn" data-act="plan-day" data-key="${s}">Edit this day</button>
+    <button class="btn" data-act="once-reset" data-date="${s}">Back to the usual (${usual})</button>`;
+  else plan = (L.isPlanned(p.day) ? planCard(p.day, `Planned · every ${DAYS[dow]}`) +
+      `<button class="btn" data-act="once-skip" data-date="${s}">Skip this day only</button>
+      <button class="btn" data-act="once-edit" data-date="${s}">Change this day only</button>`
+    : `<p class="muted section">${DAYS[dow]} is a rest day in your routine.</p>
+      <button class="btn" data-act="once-edit" data-date="${s}">Plan a workout for this day only</button>`) +
+    `<button class="btn" data-act="plan-day" data-key="${dow}">Edit the ${DAYS[dow]} routine</button>`;
+  openSheet(`<div class="row"><h2>${niceDay(s, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><button class="link" data-act="close">Close</button></div>
+    ${ws.map(w => `<div class="card inset"><p class="muted good">Logged${w.dur ? ` · ⏱ ${L.duration(w.dur)}` : ''}</p><h2>${esc(w.label || 'Workout')}</h2>
+      <table>${w.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`).join('')}</table></div>`).join('')}
+    ${s === today() && L.isPlanned(p.day) && !state.draft && !ws.length ? `<button class="btn primary" data-act="plan-start" data-date="${s}" style="margin-bottom:10px">Set up this workout</button>` : ''}
+    ${plan}`);
+}
+
+function planDaySheet(key) {
+  const p = planDay(key), once = isDate(key);
+  openSheet(`<div class="row"><h2>${keyName(key)}</h2><button class="link" data-act="${once ? 'cal-day' : 'close'}" data-date="${once ? key : ''}">Done</button></div>
+    ${once ? '<p class="muted" style="margin-bottom:8px">This changes this date only. Your weekly routine stays the same.</p>' : ''}
+    <input type="text" id="plan-label" data-key="${key}" class="wide" maxlength="40" value="${esc(p.label)}"
+      placeholder="Name it, e.g. Legs, Back, Cardio" aria-label="${keyName(key)} workout name">
+    ${p.ex.length ? '<p class="muted" style="margin-bottom:8px">Targets are optional. Leave them blank to decide at the gym.</p>'
+      : '<p class="muted" style="margin-bottom:12px">Add exercises now, or just name the day and pick them at the gym.</p>'}
+    ${p.ex.map((e, k) => planExRow(key, e, k)).join('')}
+    <button class="btn" data-act="plan-pick" data-key="${key}">+ Add exercise</button>
+    ${once ? `<button class="btn bad" data-act="once-reset" data-date="${key}">Back to the usual routine</button>`
+      : L.isPlanned(p) ? `<button class="btn bad" data-act="plan-clear" data-key="${key}">Make it a rest day</button>` : ''}`);
+}
+
+function planExRow(key, e, k) {
+  const kind = kindOf(e.name);
+  const boxes = kind === 'cardio' ? [['m', 'minutes'], ['d', 'miles']]
+    : [['sets', 'sets'], ['r', 'reps'], ['w', kind === 'body' ? `+${state.unit}` : state.unit]];
+  return `<div class="card inset"><div class="row"><b>${esc(e.name)}</b>
+      <button class="link bad" data-act="plan-remove" data-key="${key}" data-k="${k}" aria-label="Remove ${esc(e.name)}">✕</button></div>
+    <div class="pfs" style="grid-template-columns:repeat(${boxes.length},1fr)">${boxes.map(([f, label]) => `<label class="pf"><span>${label}</span>
+      <input inputmode="${f === 'w' || kind === 'cardio' ? 'decimal' : 'numeric'}" autocomplete="off" data-key="${key}" data-k="${k}" data-pf="${f}"
+        value="${esc(e[f])}" placeholder="–" aria-label="${esc(e.name)} ${label}"></label>`).join('')}</div></div>`;
+}
+
 /* ---------- History and settings ---------- */
+
+const workoutMeta = w => (w.label || w.dur ? `<p class="muted">${[w.label && esc(w.label), w.dur && `⏱ ${L.duration(w.dur)}`].filter(Boolean).join(' · ')}</p>` : '');
 
 function historyView() {
   const ws = [...state.workouts].sort(L.byDate).reverse();
   return `<div class="head"><h1>History</h1></div>` + (ws.length ? ws.map(w => `<section class="card">
-      <div class="row"><h2>${niceDay(w.date)}</h2><span><button class="link" data-act="edit" data-id="${esc(w.id)}">Edit</button>
+      <div class="row"><div><h2>${niceDay(w.date)}</h2>${workoutMeta(w)}</div><span><button class="link" data-act="edit" data-id="${esc(w.id)}">Edit</button>
         <button class="link bad" data-act="delete" data-id="${esc(w.id)}">Delete</button></span></div>
       <table>${w.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`).join('')}</table></section>`).join('')
     : `<div class="card"><p>Finished workouts are listed here.</p></div>`);
@@ -309,9 +467,9 @@ function settingsSheet() {
 }
 
 async function exportBackup() {
-  const { unit, custom, workouts } = state;
+  const { unit, custom, workouts, plan, overrides } = state;
   const name = `workouts-${today()}.json`;
-  const file = new File([JSON.stringify({ app: 'workout-tracker', unit, custom, workouts }, null, 1)], name, { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'workout-tracker', unit, custom, workouts, plan, overrides }, null, 1)], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file] }); }
     catch (e) { if (e.name !== 'AbortError') toast('Could not open the share menu'); return; }
@@ -322,7 +480,7 @@ async function exportBackup() {
   }
   state.lastBackup = today();
   if (save()) toast('Backup created');
-  $('#sheet').close(); render();
+  closeSheet(); render();
 }
 
 function importBackup() {
@@ -331,11 +489,19 @@ function importBackup() {
     try {
       const data = L.cleanBackup(JSON.parse(await input.files[0].text()));
       const ids = new Set(data.workouts.map(w => w.id)), known = new Set(allExercises().map(e => e.name));
-      const before = { workouts: state.workouts, custom: state.custom };
+      const before = { workouts: state.workouts, custom: state.custom, plan: state.plan, overrides: state.overrides };
+      const toUnit = day => { (day.ex || []).forEach(e => { if (e.w) e.w = String(L.convert(Number(e.w), data.unit, state.unit)); }); return day; };
+      // One-off changes from the backup fill only dates that have none here
+      state.overrides = { ...Object.fromEntries(Object.entries(data.overrides).map(([k, v]) => [k, toUnit(v)])), ...state.overrides };
       state.workouts = state.workouts.filter(w => !ids.has(w.id)).concat(data.workouts);
       state.custom = state.custom.concat(data.custom.filter(c => !known.has(c.name)));
+      // Routine days from the backup fill only days that are empty here
+      if (data.plan) state.plan = state.plan.map((p, i) => {
+        if (L.isPlanned(p) || !L.isPlanned(data.plan[i])) return p;
+        return toUnit(data.plan[i]);
+      });
       if (!save()) { Object.assign(state, before); return; }
-      $('#sheet').close(); render(); toast(`Restored ${data.workouts.length} workouts`);
+      closeSheet(); render(); toast(`Restored ${data.workouts.length} workouts`);
     } catch (e) { toast('That file is not a workout backup'); }
   };
   input.click();
@@ -343,30 +509,100 @@ function importBackup() {
 
 /* ---------- Wiring ---------- */
 
-function openSheet(html) { $('#sheet').innerHTML = html; if (!$('#sheet').open) $('#sheet').showModal(); }
+let sheetTimer;
+function openSheet(html) {
+  const sh = $('#sheet');
+  clearTimeout(sheetTimer); sh.classList.remove('closing');
+  sh.innerHTML = html; if (!sh.open) sh.showModal();
+}
+// Slides the sheet down, then closes it.
+function closeSheet() {
+  const sh = $('#sheet');
+  if (!sh.open) return;
+  sh.classList.add('closing'); clearTimeout(sheetTimer);
+  sheetTimer = setTimeout(() => { sh.classList.remove('closing'); sh.close(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 190);
+}
 
 function render() {
-  $('#view').innerHTML = { log: logView, progress: progressView, history: historyView }[ui.tab]();
+  $('#view').innerHTML = { log: logView, plan: planView, progress: progressView, history: historyView }[ui.tab]();
   document.querySelectorAll('#tabs button').forEach(b =>
     b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  drawCharts(); showRest();
+  drawCharts(); showClocks(); applyFx();
 }
 
-function showRest() {
-  const el = $('#rest'), at = state.draft && state.draft.rest;
-  if (!el) return;
-  const s = at ? Math.floor((Date.now() - at) / 1000) : null;
-  el.textContent = s !== null && s < 3600 ? `Resting ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
+function applyFx() {
+  const v = $('#view');
+  if (fx.enter) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); setTimeout(() => v.classList.remove('enter'), 800); }
+  if (fx.pop) { const t = v.querySelector(`.tick[data-i="${fx.pop[0]}"][data-j="${fx.pop[1]}"]`); if (t) t.classList.add('pop'); }
+  if (fx.newEx) { const c = v.querySelectorAll('section.ex'); if (c.length) c[c.length - 1].classList.add('rise'); }
+  if (fx.month) { const c = v.querySelector('.cal'); if (c) c.classList.add(fx.month > 0 ? 'from-right' : 'from-left'); }
+  const card = v.querySelector('.timer-card');
+  if (fx.celebrate && card) {
+    card.classList.add('celebrate');
+    const colors = ['var(--accent)', 'var(--good)', 'var(--bad)', '#f2b400'];
+    card.insertAdjacentHTML('beforeend', Array.from({ length: 18 }, (_, i) => {
+      const a = (i / 18) * Math.PI * 2, r = 70 + Math.random() * 60;
+      return `<span class="confetti" style="--x:${Math.cos(a) * r}px;--y:${Math.sin(a) * r - 30}px;--r:${Math.random() * 540}deg;background:${colors[i % 4]}"></span>`;
+    }).join(''));
+  }
+  // Grow the progress bar from where it was
+  const bar = $('#bar');
+  if (bar) { const to = bar.dataset.pct; requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${to}%`; })); ui.lastPct = to; }
+  else ui.lastPct = undefined;
+  Object.assign(fx, { enter: false, pop: null, celebrate: false, newEx: false, month: 0 });
 }
-setInterval(showRest, 1000);
 
-const changed = () => { save(); render(); };
+function showClocks() {
+  const d = state.draft, clock = $('#clock'), rest = $('#rest');
+  if (clock && d && d.started && !d.ended) clock.textContent = L.duration(elapsed(d));
+  if (!rest) return;
+  const s = d && d.rest && !d.ended ? Math.floor((Date.now() - d.rest) / 1000) : null;
+  rest.textContent = s !== null && s < 3600 ? `Resting ${L.duration(s)}` : '';
+}
+setInterval(showClocks, 1000);
+
+const changed = () => { syncTimer(); save(); render(); };
+// Saves a plan change and redraws the calendar behind the open sheet.
+const savedPlan = key => { save(); if (ui.tab === 'plan') render(); planDaySheet(key); };
+const savedDay = date => { save(); if (ui.tab === 'plan') render(); calDaySheet(date); };
+// Remember when an empty routine day first gets a plan, so earlier weeks don't show as missed.
+const markSince = key => { if (!isDate(key) && !L.isPlanned(state.plan[key])) state.plan[key].since = today(); };
 const actions = {
-  tab: d => { ui.tab = d.tab; render(); scrollTo(0, 0); },
-  start: () => { startDraft(); changed(); pickSheet(); },
+  tab: d => { if (ui.tab !== d.tab) fx.enter = true; ui.tab = d.tab; render(); scrollTo(0, 0); },
+  start: () => { startDraft(); fx.enter = true; changed(); pickSheet(); },
+  'timer-start': () => { state.draft.started = Date.now(); buzz(20); changed(); },
+  'plan-start': d => {
+    if (state.draft && !confirm('You have a workout in progress. Discard it and start this one?')) return;
+    startPlan(d.date); ui.tab = 'log'; fx.enter = true;
+    closeSheet(); changed(); scrollTo(0, 0);
+    if (!state.draft.ex.length) pickSheet();
+  },
+  month: d => {
+    const [y, m] = ui.month.split('-').map(Number), dt = new Date(y, m - 1 + Number(d.n), 1, 12);
+    ui.month = L.dayString(dt).slice(0, 7); fx.month = Number(d.n); render();
+  },
+  'cal-day': d => calDaySheet(d.date),
+  'plan-day': d => planDaySheet(d.key),
+  'plan-pick': d => pickSheet(d.key),
+  'plan-remove': d => { planDay(d.key).ex.splice(d.k, 1); savedPlan(d.key); },
+  'plan-clear': d => {
+    if (!confirm(`Clear ${DAYS[d.key]} and make it a rest day?`)) return;
+    state.plan[d.key] = { label: '', ex: [] }; savedPlan(d.key);
+  },
+  // One-off changes: the weekly routine is left alone
+  'once-skip': d => { state.overrides[d.date] = { skip: true }; savedDay(d.date); },
+  'once-edit': d => { state.overrides[d.date] = copyDay(L.planFor(d.date, state.plan, state.overrides).day); savedPlan(d.date); },
+  'once-reset': d => { delete state.overrides[d.date]; savedDay(d.date); },
   repeat: d => { startDraft([...new Set(state.workouts.find(w => w.id === d.id).ex.map(e => e.name))]); changed(); scrollTo(0, 0); },
-  pick: pickSheet,
-  choose: d => { addExercise(d.name); $('#sheet').close(); changed(); },
+  pick: () => pickSheet(),
+  choose: d => {
+    if (ui.pickFor !== null) {
+      markSince(ui.pickFor);
+      planDay(ui.pickFor).ex.push({ name: d.name, sets: '', w: '', r: '', m: '', d: '' });
+      return savedPlan(ui.pickFor);
+    }
+    addExercise(d.name); fx.newEx = true; closeSheet(); changed();
+  },
   create: d => { state.custom.push({ name: d.name, kind: d.kind }); actions.choose(d); },
   'add-set': d => { state.draft.ex[d.i].sets.push(blankSet()); changed(); },
   'remove-set': d => {
@@ -383,7 +619,8 @@ const actions = {
       const r = resolveSet(ex, Number(d.j)), kind = kindOf(ex.name);
       if (!L.validSet(kind, r)) return toast(kind === 'cardio' ? 'Enter minutes or miles first' : kind === 'body' ? 'Enter reps first' : 'Enter weight and reps first');
       for (const [f] of fieldsFor(kind)) s[f] = r[f] === null ? '' : String(r[f]);
-      if (!state.draft.id) state.draft.rest = Date.now();
+      if (!state.draft.id) { state.draft.rest = Date.now(); state.draft.started = state.draft.started || Date.now(); }
+      fx.pop = [d.i, d.j]; buzz(12);
     }
     s.done = !s.done; changed();
   },
@@ -397,7 +634,7 @@ const actions = {
   edit: d => {
     if (state.draft && !confirm('You have a workout in progress. Discard it and edit this one?')) return;
     const w = state.workouts.find(x => x.id === d.id), str = v => (v === null || v === undefined ? '' : String(v));
-    state.draft = { id: w.id, date: w.date, at: w.at, rest: null, ex: w.ex.map(e => ({ name: e.name,
+    state.draft = { id: w.id, date: w.date, at: w.at, rest: null, dur: w.dur, label: w.label || '', ex: w.ex.map(e => ({ name: e.name,
       sets: e.sets.map(s => ({ w: str(L.convert(s.w, s.u, state.unit)), r: str(s.r), m: str(s.m), d: str(s.d), done: true })) })) };
     ui.tab = 'log'; changed(); scrollTo(0, 0);
   },
@@ -412,19 +649,25 @@ const actions = {
     if (d.key !== 'unit') { ui[d.key] = d.v; return render(); }
     if (d.v === state.unit) return;
     // Numbers already typed in an open workout move to the new unit too
-    if (state.draft) state.draft.ex.forEach(e => e.sets.forEach(s => { if (L.num(s.w) !== null) s.w = String(L.convert(L.num(s.w), state.unit, d.v)); }));
+    if (state.draft) state.draft.ex.forEach(e => {
+      e.sets.forEach(s => { if (L.num(s.w) !== null) s.w = String(L.convert(L.num(s.w), state.unit, d.v)); });
+      if (e.target && e.target.w) e.target.w = L.convert(e.target.w, state.unit, d.v);
+    });
+    [...state.plan, ...Object.values(state.overrides)].forEach(p => (p.ex || []).forEach(e => { if (L.num(e.w)) e.w = String(L.convert(L.num(e.w), state.unit, d.v)); }));
     state.unit = d.v; changed(); settingsSheet();
   },
-  settings: settingsSheet, close: () => $('#sheet').close(), export: exportBackup, import: importBackup,
+  settings: settingsSheet, close: () => closeSheet(), export: exportBackup, import: importBackup,
 };
 
 document.addEventListener('click', e => {
-  if (e.target === $('#sheet')) return $('#sheet').close(); // tap outside the sheet
+  if (e.target === $('#sheet')) return closeSheet(); // tap outside the sheet
   const b = e.target.closest('[data-act]');
   if (b) actions[b.dataset.act](b.dataset);
 });
 document.addEventListener('input', e => {
-  const { i, j, f } = e.target.dataset;
+  const { i, j, f, key, k, pf } = e.target.dataset;
+  if (e.target.id === 'plan-label') { markSince(key); planDay(key).label = e.target.value; return save(); }
+  if (pf) { planDay(key).ex[k][pf] = e.target.value; return save(); }
   if (!f) return;
   state.draft.ex[i].sets[j][f] = e.target.value; save();
   // Refresh the grey suggestions below without redrawing (keeps the keyboard open)
@@ -437,6 +680,14 @@ document.addEventListener('change', e => {
   if (e.target.id === 'date') { if (e.target.value && e.target.value <= today()) state.draft.date = e.target.value; changed(); }
 });
 addEventListener('resize', drawCharts);
+let swipeX = null;
+document.addEventListener('touchstart', e => { swipeX = e.target.closest('.cal') ? e.touches[0].clientX : null; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (swipeX === null) return;
+  const dx = e.changedTouches[0].clientX - swipeX; swipeX = null;
+  if (Math.abs(dx) > 50) actions.month({ n: dx < 0 ? 1 : -1 });
+});
+$('#sheet').addEventListener('close', () => { if (ui.tab === 'plan') render(); }); // show routine edits
 
 render();
 if (loadFailed) toast('Saved data could not be read. Nothing has been overwritten.');
