@@ -177,6 +177,12 @@
     };
   }
 
+  // What the rest clock says. With a target (seconds) it counts down, then shows how long you've gone over.
+  function restText(s, target) {
+    if (!target) return { text: `Resting ${duration(s)}`, over: false };
+    return s < target ? { text: `Rest ${duration(target - s)} left`, over: false } : { text: `Rest over · ${duration(s - target)}`, over: true };
+  }
+
   // Seven routine days, Monday first.
   const cleanPlan = p => Array.from({ length: 7 }, (_, i) => cleanDay(Array.isArray(p) ? p[i] : null));
 
@@ -217,6 +223,6 @@
 
   const api = { EXERCISES, METRICS, num, convert, dayString, parseDay, addDays, weekStart, validSet, metric, byDate,
     series, lastSets, records, weekStreak, weeklyCounts, ticks, cleanBackup,
-    weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, cleanPlan, cleanOverrides };
+    weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

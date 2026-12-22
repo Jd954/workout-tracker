@@ -160,3 +160,9 @@ path.grow { transform-box: fill-box; transform-origin: bottom; animation: grow .
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; }
 }
+
+/* Rest alert */
+.rest-box { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: right; }
+#rest { font-size: 14px; font-variant-numeric: tabular-nums; }
+#rest.rest-over { color: var(--accent); font-weight: 700; animation: pulse 1s ease-in-out infinite; }
+.chip { min-height: 32px; padding: 0 10px; border-radius: 16px; background: var(--field); font-size: 13px; font-weight: 600; color: var(--ink2); }

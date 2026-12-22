@@ -10,7 +10,9 @@ const niceDay = (s, opts = { weekday: 'short', month: 'short', day: 'numeric' })
 };
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const state = { unit: 'lb', custom: [], workouts: [], plan: L.cleanPlan(null), overrides: {}, draft: null, lastBackup: null };
+const state = { unit: 'lb', custom: [], workouts: [], plan: L.cleanPlan(null), overrides: {}, draft: null, lastBackup: null,
+  planChanged: false, restAlert: 90 };
+const REST_OPTIONS = [0, 60, 90, 120, 180]; // seconds; 0 = no alert
 const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null };
 let loadFailed = false;
 // One-shot animations, applied by the next render() and then cleared.
@@ -141,7 +143,8 @@ function timerCard(d) {
   const sets = d.ex.flatMap(e => e.sets), done = sets.filter(x => x.done).length, pct = sets.length ? Math.round(done / sets.length * 100) : 0;
   return `<div class="card timer-card${d.ended ? ' finished' : ''}">
     <div class="row"><span><span class="muted">${d.ended ? 'Finished in' : '<i class="live"></i>Workout time'}</span>
-      <b id="clock" class="clock${d.ended ? ' up' : ''}">${L.duration(elapsed(d))}</b></span><span class="muted" id="rest"></span></div>
+      <b id="clock" class="clock${d.ended ? ' up' : ''}">${L.duration(elapsed(d))}</b></span>
+      <span class="rest-box"><span id="rest"></span>${d.ended ? '' : `<button class="chip" data-act="rest-cycle" aria-label="Rest alert: ${state.restAlert ? L.duration(state.restAlert) : 'off'}. Tap to change">${state.restAlert ? `🔔 ${L.duration(state.restAlert)}` : '🔕 Off'}</button>`}</span></div>
     <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Sets done">
       <div id="bar" data-pct="${pct}" style="width:${ui.lastPct ?? pct}%"></div></div>
     <p class="muted small">${done} of ${sets.length} sets done</p></div>`;
@@ -176,7 +179,7 @@ function startView() {
     seen.add(key); repeats.push({ w, names });
     if (repeats.length === 4) break;
   }
-  const stale = state.workouts.length >= 5 && (!state.lastBackup || L.addDays(state.lastBackup, 30) < today());
+  const stale = backupDue();
   const tp = todayPlan().day, planned = L.isPlanned(tp);
   return `
     <div class="row head"><h1>Workouts</h1><button class="link" data-act="settings">Settings</button></div>
@@ -188,7 +191,7 @@ function startView() {
       ${repeats.map(({ w, names }) => `<button class="card item" data-act="repeat" data-id="${esc(w.id)}">
         <span><b>${names.map(esc).join(', ')}</b><span class="muted">Last done ${niceDay(w.date)}</span></span><span class="link row">Start</span></button>`).join('')}`
       : `<p class="muted" style="margin-top:16px">Add an exercise, type your weight and reps, and tap ✓. Next time your last numbers are already filled in.</p>`}
-    ${stale ? `<div class="card" style="margin-top:24px"><p>Your workouts are only saved on this phone.</p><button class="link" data-act="export">Save a backup</button></div>` : ''}`;
+    ${stale ? backupCard() : ''}`;
 }
 
 function finish() {
@@ -354,6 +357,17 @@ function hover(el, xs, text, mark) {
 
 /* ---------- Planner ---------- */
 
+// A backup is due once there is something worth keeping (5 workouts or a routine) and either
+// none was ever made, the last is over 30 days old, or the routine changed since.
+function backupDue() {
+  const hasPlan = state.plan.some(L.isPlanned) || Object.keys(state.overrides).length > 0;
+  if (state.workouts.length < 5 && !hasPlan) return false;
+  return !state.lastBackup || L.addDays(state.lastBackup, 30) < today() || (hasPlan && state.planChanged);
+}
+const backupCard = () => `<div class="card" style="margin-top:24px"><p>${state.planChanged
+  ? 'Your routine has changed since your last backup. It is only saved on this phone.'
+  : 'Your workouts and routine are only saved on this phone.'}</p><button class="link" data-act="export">Save a backup</button></div>`;
+
 function planView() {
   const [y, m] = ui.month.split('-').map(Number), t = today();
   const title = new Date(y, m - 1, 1, 12).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -371,7 +385,8 @@ function planView() {
     ${DAYS.map((name, i) => { const p = state.plan[i]; return `<button class="card item" data-act="plan-day" data-key="${i}">
       <span><b>${name}${p.label ? ` · ${esc(p.label)}` : ''}</b>
         <span class="muted">${p.ex.length ? p.ex.map(e => esc(e.name)).join(', ') : p.label ? 'Exercises chosen at the gym' : 'Rest day'}</span></span>
-      <span class="link row">Edit</span></button>`; }).join('')}`;
+      <span class="link row">Edit</span></button>`; }).join('')}
+    ${backupDue() ? backupCard() : ''}`;
 }
 
 // A plan key is a weekday ("0" = Monday) for the weekly routine, or a date for that day only.
@@ -461,6 +476,8 @@ function historyView() {
 function settingsSheet() {
   openSheet(`<div class="row"><h2>Settings</h2><button class="link" data-act="close">Close</button></div>
     <p class="muted">Weight unit</p>${segment('unit', [['lb', 'lb'], ['kg', 'kg']], state.unit)}
+    <p class="muted section">Rest alert: a sound and buzz when your rest between sets is up</p>
+    ${segment('restAlert', REST_OPTIONS.map(v => [String(v), v ? L.duration(v) : 'Off']), String(state.restAlert))}
     <p class="muted section">Workouts are saved only on this phone. Keep a backup in Files or iCloud Drive${state.lastBackup ? `. Last backup: ${niceDay(state.lastBackup)}` : ''}.</p>
     <button class="btn" data-act="export">Save a backup</button>
     <button class="btn" data-act="import">Restore from a backup</button>`);
@@ -478,7 +495,7 @@ async function exportBackup() {
     a.href = URL.createObjectURL(file); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
-  state.lastBackup = today();
+  state.lastBackup = today(); state.planChanged = false;
   if (save()) toast('Backup created');
   closeSheet(); render();
 }
@@ -527,7 +544,7 @@ function render() {
   $('#view').innerHTML = { log: logView, plan: planView, progress: progressView, history: historyView }[ui.tab]();
   document.querySelectorAll('#tabs button').forEach(b =>
     b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  drawCharts(); showClocks(); applyFx();
+  drawCharts(); showClocks(); applyFx(); syncWakeLock();
 }
 
 function applyFx() {
@@ -555,22 +572,72 @@ function applyFx() {
 function showClocks() {
   const d = state.draft, clock = $('#clock'), rest = $('#rest');
   if (clock && d && d.started && !d.ended) clock.textContent = L.duration(elapsed(d));
-  if (!rest) return;
   const s = d && d.rest && !d.ended ? Math.floor((Date.now() - d.rest) / 1000) : null;
-  rest.textContent = s !== null && s < 3600 ? `Resting ${L.duration(s)}` : '';
+  // Rest alert: once per rest, the first time the clock passes the target
+  if (s !== null && state.restAlert && s >= state.restAlert && d.restAlerted !== d.rest) {
+    d.restAlerted = d.rest; save();
+    if (s < state.restAlert + 60) restAlarm(); // skip the noise if the app was away for a long time
+  }
+  if (!rest) return;
+  const r = s !== null && s < 3600 ? L.restText(s, state.restAlert) : null;
+  rest.textContent = r ? r.text : '';
+  rest.className = r && r.over ? 'rest-over' : 'muted';
 }
+
+/* ---------- Rest alarm and keeping the screen on ---------- */
+
+let audio;
+// Phones only play sound after a tap, so the audio is switched on during one (ticking a set).
+function unlockAudio() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+  } catch (e) { audio = null; }
+}
+function restAlarm() {
+  buzz([200, 100, 200, 100, 200]);
+  toast('Rest is up. Time for your next set');
+  if (!audio) return;
+  const t0 = audio.currentTime;
+  [0, 0.22, 0.44].forEach((t, i) => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'sine'; o.frequency.value = i === 2 ? 1175 : 880;
+    g.gain.setValueAtTime(0.0001, t0 + t);
+    g.gain.exponentialRampToValueAtTime(0.35, t0 + t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + t + 0.18);
+    o.connect(g).connect(audio.destination); o.start(t0 + t); o.stop(t0 + t + 0.2);
+  });
+}
+
+// Keeps the screen awake while the workout clock runs, so the rest alert can go off.
+let wakeLock = null, wakePending = false;
+async function syncWakeLock() {
+  const d = state.draft, want = !!(d && d.started && !d.ended && document.visibilityState === 'visible');
+  if (!navigator.wakeLock || wakePending) return;
+  if (want && !wakeLock) {
+    wakePending = true;
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    catch (e) { /* not allowed right now, e.g. battery saver */ }
+    wakePending = false;
+  } else if (!want && wakeLock) { wakeLock.release(); wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { showClocks(); syncWakeLock(); });
 setInterval(showClocks, 1000);
 
 const changed = () => { syncTimer(); save(); render(); };
 // Saves a plan change and redraws the calendar behind the open sheet.
-const savedPlan = key => { save(); if (ui.tab === 'plan') render(); planDaySheet(key); };
-const savedDay = date => { save(); if (ui.tab === 'plan') render(); calDaySheet(date); };
+const savedPlan = key => { state.planChanged = true; save(); if (ui.tab === 'plan') render(); planDaySheet(key); };
+const savedDay = date => { state.planChanged = true; save(); if (ui.tab === 'plan') render(); calDaySheet(date); };
 // Remember when an empty routine day first gets a plan, so earlier weeks don't show as missed.
 const markSince = key => { if (!isDate(key) && !L.isPlanned(state.plan[key])) state.plan[key].since = today(); };
 const actions = {
   tab: d => { if (ui.tab !== d.tab) fx.enter = true; ui.tab = d.tab; render(); scrollTo(0, 0); },
   start: () => { startDraft(); fx.enter = true; changed(); pickSheet(); },
-  'timer-start': () => { state.draft.started = Date.now(); buzz(20); changed(); },
+  'rest-cycle': () => {
+    state.restAlert = REST_OPTIONS[(REST_OPTIONS.indexOf(state.restAlert) + 1) % REST_OPTIONS.length];
+    toast(state.restAlert ? `Rest alert after ${L.duration(state.restAlert)}` : 'Rest alert off'); save(); render();
+  },
+  'timer-start': () => { unlockAudio(); state.draft.started = Date.now(); buzz(20); changed(); },
   'plan-start': d => {
     if (state.draft && !confirm('You have a workout in progress. Discard it and start this one?')) return;
     startPlan(d.date); ui.tab = 'log'; fx.enter = true;
@@ -620,7 +687,7 @@ const actions = {
       if (!L.validSet(kind, r)) return toast(kind === 'cardio' ? 'Enter minutes or miles first' : kind === 'body' ? 'Enter reps first' : 'Enter weight and reps first');
       for (const [f] of fieldsFor(kind)) s[f] = r[f] === null ? '' : String(r[f]);
       if (!state.draft.id) { state.draft.rest = Date.now(); state.draft.started = state.draft.started || Date.now(); }
-      fx.pop = [d.i, d.j]; buzz(12);
+      fx.pop = [d.i, d.j]; buzz(12); unlockAudio();
     }
     s.done = !s.done; changed();
   },
@@ -646,6 +713,7 @@ const actions = {
     changed();
   },
   set: d => {
+    if (d.key === 'restAlert') { state.restAlert = Number(d.v); save(); render(); return settingsSheet(); }
     if (d.key !== 'unit') { ui[d.key] = d.v; return render(); }
     if (d.v === state.unit) return;
     // Numbers already typed in an open workout move to the new unit too
@@ -666,8 +734,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const { i, j, f, key, k, pf } = e.target.dataset;
-  if (e.target.id === 'plan-label') { markSince(key); planDay(key).label = e.target.value; return save(); }
-  if (pf) { planDay(key).ex[k][pf] = e.target.value; return save(); }
+  if (e.target.id === 'plan-label') { markSince(key); planDay(key).label = e.target.value; state.planChanged = true; return save(); }
+  if (pf) { planDay(key).ex[k][pf] = e.target.value; state.planChanged = true; return save(); }
   if (!f) return;
   state.draft.ex[i].sets[j][f] = e.target.value; save();
   // Refresh the grey suggestions below without redrawing (keeps the keyboard open)

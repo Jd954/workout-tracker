@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone so it opens without a signal.
 // Change the version whenever any app file changes.
-const CACHE = 'workout-tracker-3';
+const CACHE = 'workout-tracker-4';
 const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(

@@ -1,0 +1,108 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../logic.js');
+
+const s = (w, r, u = 'lb') => ({ w, r, m: null, d: null, u });
+const wo = (id, date, name, ...sets) => ({ id, date, at: 0, ex: [{ name, sets }] });
+const kind = () => 'weight';
+
+test('numbers: decimals, comma decimals and junk', () => {
+  assert.equal(L.num('82.5'), 82.5); assert.equal(L.num('82,5'), 82.5);
+  assert.equal(L.num('abc'), null); assert.equal(L.num('-5'), null); assert.equal(L.num(''), null); assert.equal(L.num('0'), 0);
+});
+test('unit conversion', () => {
+  assert.equal(L.convert(100, 'kg', 'lb'), 220.5); assert.equal(L.convert(225, 'lb', 'kg'), 102.1); assert.equal(L.convert(null, 'lb', 'kg'), null);
+});
+test('metrics', () => {
+  const sets = [s(100, 10), s(120, 1)];
+  assert.equal(L.metric('top', sets, 'lb'), 120); assert.equal(L.metric('e1rm', sets, 'lb'), 133.3); assert.equal(L.metric('volume', sets, 'lb'), 1120);
+});
+test('series merges two workouts on one day and sorts by date', () => {
+  const p = L.series([wo('b', '2026-12-10', 'Squat', s(200, 5)), wo('a', '2026-12-01', 'Squat', s(180, 5)), wo('c', '2026-12-10', 'Squat', s(210, 3))], 'Squat', 'top', 'lb');
+  assert.deepEqual(p.map(x => [x.date, x.value]), [['2026-12-01', 180], ['2026-12-10', 210]]);
+});
+test('last sets ignore later workouts and the one being edited', () => {
+  const ws = [wo('a', '2026-12-01', 'Squat', s(180, 5)), wo('b', '2026-12-10', 'Squat', s(200, 5))];
+  assert.equal(L.lastSets(ws, 'Squat', '2026-12-05').sets[0].w, 180);
+  assert.equal(L.lastSets(ws, 'Squat', '2026-12-10', 'b').sets[0].w, 180);
+  assert.equal(L.lastSets(ws, 'Bench Press', '2026-12-10'), null);
+});
+test('records: real improvement only, never a first time or a rounding artefact', () => {
+  const a = wo('a', '2026-12-01', 'Squat', s(225, 5)), b = wo('b', '2026-12-08', 'Squat', s(230, 5)), c = wo('c', '2026-12-08', 'Squat', s(102.1, 5, 'kg'));
+  assert.deepEqual(L.records([a], a, kind, 'lb'), []);
+  assert.deepEqual(L.records([a, b], b, kind, 'lb'), ['Squat']);
+  assert.deepEqual(L.records([a, c], c, kind, 'lb'), []);
+});
+test('weeks start Monday; streak survives an unfinished week and year end', () => {
+  assert.equal(L.weekStart('2026-12-20'), '2026-12-14'); assert.equal(L.weekStart('2026-12-14'), '2026-12-14');
+  const ws = ['2026-12-18', '2026-12-25', '2027-01-01'].map(d => wo(d, d, 'Squat', s(1, 1)));
+  assert.equal(L.weekStreak(ws, '2027-01-05'), 3); assert.equal(L.weekStreak(ws, '2027-01-12'), 0);
+});
+test('ticks cover the data, including a single value', () => {
+  for (const [lo, hi] of [[135, 185], [5, 5], [0, 0], [9800, 15200], [2.1, 3.4]]) {
+    const t = L.ticks(lo, hi);
+    assert.ok(t.length >= 2 && t[0] <= lo && t[t.length - 1] >= hi, `${lo}-${hi}: ${t}`);
+    assert.equal(new Set(t).size, t.length);
+  }
+});
+test('backup: rejects other files, drops unknown data', () => {
+  assert.throws(() => L.cleanBackup({})); assert.throws(() => L.cleanBackup(null));
+  const c = L.cleanBackup({ app: 'workout-tracker', unit: 'kg', workouts: [{ ...wo('a', '2026-12-01', 'Squat', s('180', 5)), evil: 1 }, { date: 'bad' }] });
+  assert.equal(c.workouts.length, 1); assert.equal(c.workouts[0].ex[0].sets[0].w, 180); assert.equal(c.workouts[0].evil, undefined);
+});
+test('weekday is Monday-first and month grid pads to whole weeks', () => {
+  assert.equal(L.weekday('2026-12-21'), 0); assert.equal(L.weekday('2026-12-27'), 6);
+  const g = L.monthGrid(2026, 11); // December 2026 starts on a Tuesday
+  assert.equal(g.length % 7, 0); assert.equal(g[0], null); assert.equal(g[1], '2026-12-01');
+  assert.equal(g.filter(Boolean).length, 31); assert.equal(g.filter(Boolean).pop(), '2026-12-31');
+  assert.equal(L.monthGrid(2027, 1).filter(Boolean).length, 28);
+});
+test('calendar status: done beats plan; missed only in the past', () => {
+  const plan = L.cleanPlan([{ label: 'Legs' }]); // Monday only
+  const ws = [wo('a', '2026-12-14', 'Squat', s(1, 1))];
+  assert.equal(L.dayStatus('2026-12-14', '2026-12-22', plan, ws), 'done');
+  assert.equal(L.dayStatus('2026-12-21', '2026-12-22', plan, ws), 'missed');
+  assert.equal(L.dayStatus('2026-12-28', '2026-12-22', plan, ws), 'planned');
+  assert.equal(L.dayStatus('2026-12-23', '2026-12-22', plan, ws), 'rest');
+  plan[0].since = '2026-12-21'; // set up this week: last Monday is no longer missed
+  assert.equal(L.dayStatus('2026-12-07', '2026-12-22', plan, ws), 'rest');
+  assert.equal(L.dayStatus('2026-12-21', '2026-12-22', plan, ws), 'missed');
+});
+test('timer helpers: all sets done, and time formatting', () => {
+  assert.equal(L.allSetsDone([]), false);
+  assert.equal(L.allSetsDone([{ sets: [{ done: true }, { done: true }] }]), true);
+  assert.equal(L.allSetsDone([{ sets: [{ done: true }] }, { sets: [{ done: false }] }]), false);
+  assert.equal(L.allSetsDone([{ sets: [] }]), false);
+  assert.equal(L.duration(0), '0:00'); assert.equal(L.duration(65), '1:05'); assert.equal(L.duration(3725), '1:02:05');
+});
+test('plan cleaning: always 7 days, bad values dropped', () => {
+  const p = L.cleanPlan([{ label: 'Legs', ex: [{ name: 'Squat', sets: '3', r: 'ten', w: '135' }, { bad: 1 }] }, null, 'x']);
+  assert.equal(p.length, 7); assert.equal(p[0].ex.length, 1);
+  assert.deepEqual(p[0].ex[0], { name: 'Squat', sets: '3', w: '135', r: '', m: '', d: '' });
+  assert.equal(L.isPlanned(p[0]), true); assert.equal(L.isPlanned(p[1]), false);
+  assert.equal(L.cleanPlan(undefined).length, 7);
+});
+test('backup keeps workout time, day name and routine', () => {
+  const c = L.cleanBackup({ app: 'workout-tracker', plan: [{ label: 'Back' }],
+    workouts: [{ ...wo('a', '2026-12-01', 'Squat', s(1, 1)), dur: 1800, label: 'Legs' }] });
+  assert.equal(c.workouts[0].dur, 1800); assert.equal(c.workouts[0].label, 'Legs'); assert.equal(c.plan[0].label, 'Back');
+  assert.equal(L.cleanBackup({ app: 'workout-tracker', workouts: [] }).plan, null);
+});
+test('one-off changes: skip or swap a single date, routine untouched', () => {
+  const plan = L.cleanPlan([{ label: 'Legs' }]); // Mondays
+  const o = L.cleanOverrides({ '2026-12-28': { skip: true }, '2027-01-04': { label: 'Arms', ex: [{ name: 'Bicep Curl' }] },
+    '2026-12-30': { label: 'Cardio' }, 'junk': { skip: true }, '2027-01-11': 'x' });
+  assert.deepEqual(Object.keys(o).sort(), ['2026-12-28', '2026-12-30', '2027-01-04']);
+  assert.equal(L.dayStatus('2026-12-28', '2026-12-22', plan, [], o), 'skipped');
+  assert.equal(L.planFor('2027-01-04', plan, o).day.label, 'Arms'); assert.equal(L.planFor('2027-01-04', plan, o).once, true);
+  assert.equal(L.dayStatus('2026-12-30', '2026-12-22', plan, [], o), 'planned'); // a Wednesday rest day, planned once
+  assert.equal(L.planFor('2027-01-18', plan, o).day.label, 'Legs'); assert.equal(L.planFor('2027-01-18', plan, o).once, false);
+  assert.equal(L.dayStatus('2026-12-28', '2026-12-22', plan, [wo('a', '2026-12-28', 'Squat', s(1, 1))], o), 'done');
+  assert.deepEqual(L.cleanBackup({ app: 'workout-tracker', workouts: [], overrides: o }).overrides['2026-12-28'], { skip: true });
+});
+test('rest clock: counts up without a target, down with one, then shows time over', () => {
+  assert.deepEqual(L.restText(42, 0), { text: 'Resting 0:42', over: false });
+  assert.deepEqual(L.restText(30, 90), { text: 'Rest 1:00 left', over: false });
+  assert.deepEqual(L.restText(90, 90), { text: 'Rest over · 0:00', over: true });
+  assert.deepEqual(L.restText(125, 90), { text: 'Rest over · 0:35', over: true });
+});
