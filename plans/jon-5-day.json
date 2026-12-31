@@ -1,0 +1,186 @@
+{
+  "id": "jon-5-day",
+  "name": "Jon's 5-day plan",
+  "version": 1,
+  "updated": "2026-12-31",
+  "notes": "Day 1 Push, Day 2 Pull, Day 3 Legs, Day 4 Upper, Day 5 Lower.",
+  "days": [
+    {
+      "day": "Day 1",
+      "title": "Push",
+      "exercises": [
+        {
+          "name": "Barbell Bench Press",
+          "sets": 4,
+          "reps": "6-8"
+        },
+        {
+          "name": "Incline Dumbbell Press",
+          "sets": 3,
+          "reps": "8-10"
+        },
+        {
+          "name": "Overhead Press",
+          "sets": 3,
+          "reps": "6-8"
+        },
+        {
+          "name": "Lateral Raises",
+          "sets": 3,
+          "reps": "12-15"
+        },
+        {
+          "name": "Tricep Dips / Pushdowns",
+          "sets": 3,
+          "reps": "10-12"
+        }
+      ]
+    },
+    {
+      "day": "Day 2",
+      "title": "Pull",
+      "exercises": [
+        {
+          "name": "Deadlift",
+          "sets": 4,
+          "reps": "5"
+        },
+        {
+          "name": "Pull-Ups / Lat Pulldown",
+          "sets": 4,
+          "reps": "8-10"
+        },
+        {
+          "name": "Barbell Rows",
+          "sets": 3,
+          "reps": "8-10"
+        },
+        {
+          "name": "Seated Cable Row",
+          "sets": 3,
+          "reps": "10-12"
+        },
+        {
+          "name": "Barbell Curl",
+          "sets": 3,
+          "reps": "10-12"
+        },
+        {
+          "name": "Face Pulls",
+          "sets": 3,
+          "reps": "12-15"
+        }
+      ]
+    },
+    {
+      "day": "Day 3",
+      "title": "Legs",
+      "exercises": [
+        {
+          "name": "Back Squat",
+          "sets": 4,
+          "reps": "6-8"
+        },
+        {
+          "name": "Romanian Deadlift",
+          "sets": 3,
+          "reps": "8-10"
+        },
+        {
+          "name": "Leg Press",
+          "sets": 3,
+          "reps": "10-12"
+        },
+        {
+          "name": "Leg Curls",
+          "sets": 3,
+          "reps": "10-12"
+        },
+        {
+          "name": "Walking Lunges",
+          "sets": 3,
+          "reps": "12",
+          "note": "each leg"
+        },
+        {
+          "name": "Standing Calf Raises",
+          "sets": 4,
+          "reps": "12-15"
+        }
+      ]
+    },
+    {
+      "day": "Day 4",
+      "title": "Upper",
+      "exercises": [
+        {
+          "name": "Incline Barbell Press",
+          "sets": 4,
+          "reps": "6"
+        },
+        {
+          "name": "Weighted Pull-Ups",
+          "sets": 4,
+          "reps": "6"
+        },
+        {
+          "name": "Pendlay Rows",
+          "sets": 4,
+          "reps": "6"
+        },
+        {
+          "name": "Overhead Press",
+          "sets": 3,
+          "reps": "6-8"
+        },
+        {
+          "name": "Barbell Curl",
+          "sets": 3,
+          "reps": "8-10"
+        },
+        {
+          "name": "Tricep Skull Crushers",
+          "sets": 3,
+          "reps": "8-10"
+        }
+      ]
+    },
+    {
+      "day": "Day 5",
+      "title": "Lower",
+      "exercises": [
+        {
+          "name": "Trap Bar Deadlift",
+          "sets": 4,
+          "reps": "4-6"
+        },
+        {
+          "name": "Front Squat",
+          "sets": 4,
+          "reps": "6"
+        },
+        {
+          "name": "Hip Thrust",
+          "sets": 3,
+          "reps": "8-10"
+        },
+        {
+          "name": "Bulgarian Split Squat",
+          "sets": 3,
+          "reps": "10",
+          "note": "each leg"
+        },
+        {
+          "name": "Seated Calf Raises",
+          "sets": 4,
+          "reps": "12-15"
+        },
+        {
+          "name": "Hanging Leg Raises",
+          "sets": 3,
+          "reps": "12-15"
+        }
+      ]
+    }
+  ]
+}
