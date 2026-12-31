@@ -1,17 +1,17 @@
-// Owned by slice: progress
-import { PlaceholderCard } from '../../components/PlaceholderCard.jsx';
+import { lazy, Suspense } from 'react';
+import './progress.css';
+
+const load = () => import('./ProgressContent.jsx');
+const Content = lazy(load);
+
+// Cache this tab after startup so it is available offline before the first visit.
+if (import.meta.env.PROD && navigator.serviceWorker) {
+  const warm = () => navigator.serviceWorker.ready.then(() =>
+    setTimeout(() => { if (navigator.onLine) load().catch(() => {}); }, 1500));
+  if (document.readyState === 'complete') warm();
+  else window.addEventListener('load', warm, { once: true });
+}
 
 export function ProgressTab() {
-  return (
-    <>
-      <div className="row head">
-        <h1>Progress</h1>
-      </div>
-      <PlaceholderCard
-        title="Charts & Week Streaks"
-        description="Exercise progress charts (top weight, est. 1RM, volume, reps, cardio) and weekly streak tiles."
-        slice="src/features/progress/*"
-      />
-    </>
-  );
+  return <Suspense fallback={<div className="row head"><h1>Progress</h1></div>}><Content /></Suspense>;
 }
