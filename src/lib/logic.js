@@ -1,5 +1,4 @@
-// Pure data logic (no page access), so it can be tested with Node.
-(function (root) {
+// Pure domain logic ported verbatim from main (ESM).
   const LB_PER_KG = 2.2046226218;
 
   const EXERCISES = [
@@ -451,5 +450,5 @@
     weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides,
     cleanGroupTag, exerciseBlocks, nextGroupLetter, normalizeGroups, groupExercises, ungroupExercises,
     matchExerciseName, parseNotes };
-  if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
-})(this);
+export { EXERCISES, METRICS, num, convert, dayString, parseDay, addDays, weekStart, validSet, metric, byDate, series, lastSets, records, weekStreak, weeklyCounts, ticks, cleanBackup, weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides, cleanGroupTag, exerciseBlocks, nextGroupLetter, normalizeGroups, groupExercises, ungroupExercises, matchExerciseName, parseNotes };
+export default api;
