@@ -138,8 +138,8 @@ function logView() {
 
 function timerCard(d) {
   if (d.id) return '';
-  if (!d.started) return `<div class="card"><button class="btn primary" data-act="timer-start">Start timer</button>
-    <p class="muted" style="text-align:center;margin-top:8px">Map out your exercises below, then start the clock when you begin.</p></div>`;
+  if (!d.started) return `<div class="card"><button class="btn primary" data-act="timer-start">Start Workout</button>
+    <p class="muted" style="text-align:center;margin-top:8px">Add your exercises, then tap Start Workout when you begin.</p></div>`;
   const sets = d.ex.flatMap(e => e.sets), done = sets.filter(x => x.done).length, pct = sets.length ? Math.round(done / sets.length * 100) : 0;
   return `<div class="card timer-card${d.ended ? ' finished' : ''}">
     <div class="row"><span><span class="muted">${d.ended ? 'Finished in' : '<i class="live"></i>Workout time'}</span>
