@@ -38,7 +38,7 @@ export function cleanTemplates(list) {
 
 export function cleanBodyMetrics(list) {
   if (!Array.isArray(list)) return [];
-  const fields = ['weight', 'waist', 'chest', 'arms', 'thighs', 'bodyFat'];
+  const fields = ['weight', 'waist', 'chest', 'arms', 'thighs', 'hips', 'bodyFat'];
   return list
     .filter(m => m && isDay(m.date))
     .map(m => {

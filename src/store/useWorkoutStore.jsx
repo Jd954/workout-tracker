@@ -354,7 +354,7 @@ export function WorkoutProvider({ children }) {
   const addBodyMetric = useCallback(entry => {
     updateState(prev => ({
       ...prev,
-      bodyMetrics: [{ ...entry, id: entry.id || `bm-${Date.now()}` }, ...prev.bodyMetrics],
+      bodyMetrics: prev.bodyMetrics.some(m => m.id === entry.id) ? prev.bodyMetrics.map(m => m.id === entry.id ? entry : m) : [{ ...entry, id: entry.id || `bm-${Date.now()}` }, ...prev.bodyMetrics],
     }));
   }, [updateState]);
 
