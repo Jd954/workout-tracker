@@ -14,7 +14,7 @@ const state = { unit: 'lb', custom: [], workouts: [], plan: L.cleanPlan(null), o
   planChanged: false, restAlert: 90 };
 const REST_OPTIONS = [0, 60, 90, 120, 180]; // seconds; 0 = no alert
 const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null,
-  importing: false, importText: '', importPreview: null };
+  importing: false, importText: '', importPreview: null, ssPick: [] };
 let loadFailed = false;
 // One-shot animations, applied by the next render() and then cleared.
 const fx = { enter: false, pop: null, celebrate: false, newEx: false, month: 0 };
@@ -135,6 +135,7 @@ function logView() {
     ${timerCard(d)}
     ${L.exerciseBlocks(d.ex).map(b => b.type === 'ss' ? supersetCard(b) : exerciseCard(b.items[0].ex, b.items[0].i)).join('')}
     <button class="btn" data-act="pick">+ Add exercise</button>
+    <button class="btn" data-act="ss-add">Add superset</button>
     ${d.ex.length ? `<button class="btn primary" data-act="finish">${d.id ? 'Save changes' : 'Finish workout'}</button>` : ''}
     <button class="btn bad" data-act="discard">${d.id ? 'Cancel editing' : 'Discard'}</button>`;
 }
@@ -170,7 +171,7 @@ function exerciseCard(ex, i) {
         <button class="tick ${s.done ? 'done' : ''}" data-act="tick" data-i="${i}" data-j="${j}" aria-pressed="${s.done}" aria-label="Set ${j + 1} done">✓</button>`).join('')}
     </div>
     <button class="link" data-act="add-set" data-i="${i}">+ Add set</button>
-    ${state.draft.ex.length > 1 ? `<button class="link" data-act="ss-pick" data-i="${i}">Superset with…</button>` : ''}
+    <button class="btn" data-act="ss-pick" data-i="${i}">Add superset</button>
   </section>`;
 }
 
@@ -203,8 +204,8 @@ function supersetCard(block) {
       <p class="muted">${block.items.map(it => `${esc(block.g)}${it.ex.n} ${esc(it.ex.name)}`).join(' · ')}</p></div></div>
     ${rows.join('')}
     <button class="link" data-act="add-round" data-g="${esc(block.g)}">+ Add set</button>
-    <button class="link" data-act="ss-pick" data-i="${block.items[0].i}">Add to superset…</button>
-    <button class="link" data-act="ss-split" data-g="${esc(block.g)}">Split superset</button>
+    <button class="btn" data-act="ss-pick" data-i="${block.items[0].i}">Add to this superset</button>
+    <button class="btn" data-act="ss-split" data-g="${esc(block.g)}">Split superset</button>
   </section>`;
 }
 
@@ -222,11 +223,27 @@ function historyTable(w) {
 function ssPickSheet(i) {
   const ex = state.draft.ex, tag = L.cleanGroupTag(ex[i]);
   const choices = ex.map((e, k) => ({ e, k })).filter(({ e, k }) => k !== i && (!tag || !L.cleanGroupTag(e) || L.cleanGroupTag(e).g !== tag.g));
-  openSheet(`<div class="row"><h2>${tag ? 'Add to superset ' + esc(tag.g) : 'Superset with'}</h2>
+  openSheet(`<div class="row"><h2>${tag ? 'Add to this superset' : 'Add superset'}</h2>
     <button class="link" data-act="close">Close</button></div>
-    <p class="muted" style="margin-bottom:8px">${esc(ex[i].name)}</p>
+    <p class="muted" style="margin-bottom:8px">${tag ? 'Choose an exercise to add to' : 'Pair'} ${esc(ex[i].name)} with:</p>
     ${choices.length ? choices.map(({ e, k }) => `<button class="item" data-act="ss-join" data-i="${i}" data-k="${k}"><b>${esc(e.name)}</b></button>`).join('')
-      : '<p class="muted">Add another exercise first.</p>'}`);
+      : '<p class="muted">Add another exercise first, then tap Add superset again.</p>'}`);
+}
+
+function ssAddSheet() {
+  const ex = state.draft.ex;
+  if (ex.length < 2) {
+    openSheet(`<div class="row"><h2>Add superset</h2><button class="link" data-act="close">Close</button></div>
+      <p class="muted">Add at least two exercises, then tap Add superset and choose which ones to pair.</p>
+      <button class="btn" data-act="pick">+ Add exercise</button>`);
+    return;
+  }
+  const selected = new Set(ui.ssPick || []);
+  openSheet(`<div class="row"><h2>Add superset</h2><button class="link" data-act="close">Close</button></div>
+    <p class="muted" style="margin-bottom:8px">Tap two or more exercises, then tap Make superset.</p>
+    ${ex.map((e, i) => `<button class="item" data-act="ss-toggle" data-i="${i}" aria-pressed="${selected.has(i)}">
+      <b>${esc(e.name)}</b><span class="muted">${selected.has(i) ? 'Selected' : ''}</span></button>`).join('')}
+    <button class="btn primary" data-act="ss-make" ${selected.size < 2 ? 'disabled' : ''}>Make superset</button>`);
 }
 
 function startView() {
@@ -874,7 +891,7 @@ const actions = {
     state.draft.ex = L.normalizeGroups(state.draft.ex);
     changed(); scrollTo(0, 0);
   },
-  pick: () => pickSheet(),
+  pick: () => { closeSheet(); pickSheet(); },
   choose: d => {
     if (ui.pickFor !== null) {
       markSince(ui.pickFor);
@@ -889,7 +906,20 @@ const actions = {
     state.draft.ex.forEach(e => { const tag = L.cleanGroupTag(e); if (tag && tag.g === d.g) e.sets.push(blankSet()); });
     changed();
   },
+  'ss-add': () => { ui.ssPick = []; ssAddSheet(); },
   'ss-pick': d => ssPickSheet(Number(d.i)),
+  'ss-toggle': d => {
+    const i = Number(d.i), set = new Set(ui.ssPick || []);
+    if (set.has(i)) set.delete(i); else set.add(i);
+    ui.ssPick = [...set];
+    ssAddSheet();
+  },
+  'ss-make': () => {
+    if ((ui.ssPick || []).length < 2) return toast('Choose at least two exercises');
+    state.draft.ex = L.groupExercises(state.draft.ex, ui.ssPick);
+    ui.ssPick = [];
+    closeSheet(); changed();
+  },
   'ss-join': d => {
     state.draft.ex = L.groupExercises(state.draft.ex, [Number(d.i), Number(d.k)]);
     closeSheet(); changed();
@@ -991,4 +1021,6 @@ $('#sheet').addEventListener('close', () => { if (ui.tab === 'plan') render(); }
 render();
 if (loadFailed) toast('Saved data could not be read. Nothing has been overwritten.');
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').then(reg => reg.update()).catch(() => {});
+}
