@@ -1,2 +1,0 @@
-import{_ as c}from"./index-DiGMJVt9.js";async function w(n,r){const{createWorker:i}=await c(async()=>{const{createWorker:t}=await import("./index-C6xHUsg2.js").then(a=>a.i);return{createWorker:t}},[],import.meta.url),e=new URL("./tesseract/",document.baseURI).href,o=await i("eng",1,{workerPath:e+"worker.min.js",corePath:e,langPath:e,workerBlobURL:!1,logger:t=>{r&&t.status&&r(t)}});try{const t=[];for(const a of n){const{data:s}=await o.recognize(a);t.push(s.text||"")}return t.join(`
-`)}finally{await o.terminate()}}export{w as readPlanImages};
