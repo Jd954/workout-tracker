@@ -195,6 +195,87 @@
     return out;
   }
 
+  // Optional superset tag. Missing or invalid means the exercise stands alone.
+  function cleanGroupTag(e) {
+    if (!e || typeof e !== 'object') return null;
+    const g = typeof e.g === 'string' ? e.g.trim().toUpperCase() : '';
+    const n = Number(e.n);
+    if (!/^[A-Z]$/.test(g) || !Number.isInteger(n) || n < 1 || n > 9) return null;
+    return { g, n };
+  }
+
+  function stripGroup(e) {
+    const out = { ...e };
+    delete out.g; delete out.n;
+    return out;
+  }
+
+  // Consecutive exercises that share a letter form one block. A leftover single tagged exercise is treated as standalone.
+  function exerciseBlocks(ex) {
+    const list = Array.isArray(ex) ? ex : [];
+    const blocks = [];
+    for (let i = 0; i < list.length; ) {
+      const tag = cleanGroupTag(list[i]);
+      if (!tag) { blocks.push({ type: 'one', g: null, items: [{ i, ex: list[i] }] }); i++; continue; }
+      const items = [];
+      while (i < list.length) {
+        const next = cleanGroupTag(list[i]);
+        if (!next || next.g !== tag.g) break;
+        items.push({ i, ex: list[i] });
+        i++;
+      }
+      if (items.length < 2) blocks.push({ type: 'one', g: null, items });
+      else blocks.push({ type: 'ss', g: tag.g, items });
+    }
+    return blocks;
+  }
+
+  function nextGroupLetter(ex) {
+    const used = new Set((Array.isArray(ex) ? ex : []).map(cleanGroupTag).filter(Boolean).map(t => t.g));
+    for (let c = 65; c <= 90; c++) {
+      const g = String.fromCharCode(c);
+      if (!used.has(g)) return g;
+    }
+    return 'A';
+  }
+
+  // After a removal, drop a group of one and renumber A1, A2, …
+  function normalizeGroups(ex) {
+    const out = [];
+    for (const b of exerciseBlocks(ex)) {
+      if (b.type === 'one') b.items.forEach(it => out.push(stripGroup(it.ex)));
+      else b.items.forEach((it, k) => out.push({ ...stripGroup(it.ex), g: b.g, n: k + 1 }));
+    }
+    return out;
+  }
+
+  // Move the chosen exercises together and tag them as one superset.
+  function groupExercises(ex, indexes) {
+    const list = (Array.isArray(ex) ? ex : []).map(e => ({ ...e }));
+    const pick = [...new Set((indexes || []).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < list.length))].sort((a, b) => a - b);
+    if (pick.length < 2) return normalizeGroups(list);
+    const existing = pick.map(i => cleanGroupTag(list[i])).find(Boolean);
+    const letter = existing ? existing.g : nextGroupLetter(list);
+    const chosen = pick.map(i => list[i]);
+    const insertAt = list.slice(0, pick[0]).filter((_, i) => !pick.includes(i)).length;
+    const rest = list.filter((_, i) => !pick.includes(i));
+    rest.splice(insertAt, 0, ...chosen.map((e, k) => ({ ...stripGroup(e), g: letter, n: k + 1 })));
+    return normalizeGroups(rest);
+  }
+
+  function ungroupExercises(ex, letter) {
+    const g = typeof letter === 'string' ? letter.trim().toUpperCase() : '';
+    return normalizeGroups((Array.isArray(ex) ? ex : []).map(e => {
+      const tag = cleanGroupTag(e);
+      return tag && tag.g === g ? stripGroup(e) : { ...e };
+    }));
+  }
+
+  function withSavedGroup(e, base) {
+    const tag = cleanGroupTag(e);
+    return tag ? { ...base, g: tag.g, n: tag.n } : base;
+  }
+
   // Checks a backup file and keeps only fields the app understands.
   function cleanBackup(data) {
     if (!data || data.app !== 'workout-tracker' || !Array.isArray(data.workouts)) throw new Error('Not a workout backup');
@@ -211,7 +292,7 @@
           id: String(w.id), date: w.date, at: Number(w.at) || 0,
           ...(num(w.dur) ? { dur: num(w.dur) } : {}),
           ...(typeof w.label === 'string' && w.label ? { label: w.label.slice(0, 40) } : {}),
-          ex: w.ex.filter(e => e && typeof e.name === 'string' && Array.isArray(e.sets)).map(e => ({
+          ex: w.ex.filter(e => e && typeof e.name === 'string' && Array.isArray(e.sets)).map(e => withSavedGroup(e, {
             name: e.name,
             sets: e.sets.map(s => ({ w: num(s.w), r: num(s.r), m: num(s.m), d: num(s.d), u: unit(s.u) })),
           })),
@@ -223,6 +304,7 @@
 
   const api = { EXERCISES, METRICS, num, convert, dayString, parseDay, addDays, weekStart, validSet, metric, byDate,
     series, lastSets, records, weekStreak, weeklyCounts, ticks, cleanBackup,
-    weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides };
+    weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides,
+    cleanGroupTag, exerciseBlocks, nextGroupLetter, normalizeGroups, groupExercises, ungroupExercises };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

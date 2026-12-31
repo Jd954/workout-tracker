@@ -100,6 +100,32 @@ test('one-off changes: skip or swap a single date, routine untouched', () => {
   assert.equal(L.dayStatus('2026-12-28', '2026-12-22', plan, [wo('a', '2026-12-28', 'Squat', s(1, 1))], o), 'done');
   assert.deepEqual(L.cleanBackup({ app: 'workout-tracker', workouts: [], overrides: o }).overrides['2026-12-28'], { skip: true });
 });
+test('supersets: missing tags stay standalone; a tagged pair stays paired', () => {
+  const plain = [{ name: 'Squat', sets: [] }, { name: 'Bench Press', sets: [] }];
+  assert.deepEqual(L.exerciseBlocks(plain).map(b => b.type), ['one', 'one']);
+  assert.equal(L.cleanGroupTag({ name: 'Squat' }), null);
+  const grouped = L.groupExercises(plain, [0, 1]);
+  assert.equal(grouped[0].g, 'A'); assert.equal(grouped[0].n, 1);
+  assert.equal(grouped[1].g, 'A'); assert.equal(grouped[1].n, 2);
+  assert.equal(L.exerciseBlocks(grouped)[0].type, 'ss');
+  const split = L.ungroupExercises(grouped, 'A');
+  assert.equal(split[0].g, undefined); assert.equal(L.exerciseBlocks(split).every(b => b.type === 'one'), true);
+  const leftover = L.normalizeGroups([{ name: 'Squat', sets: [], g: 'A', n: 1 }]);
+  assert.equal(leftover[0].g, undefined);
+});
+test('backup keeps superset tags and drops bad ones', () => {
+  const c = L.cleanBackup({ app: 'workout-tracker', workouts: [{
+    id: 'a', date: '2026-12-01', at: 0, ex: [
+      { name: 'Bench Press', g: 'A', n: 1, sets: [s(135, 10)] },
+      { name: 'Barbell Row', g: 'a', n: '2', sets: [s(95, 10)] },
+      { name: 'Squat', g: 'nope', n: 1, sets: [s(225, 5)] },
+    ],
+  }] });
+  assert.equal(c.workouts[0].ex[0].g, 'A'); assert.equal(c.workouts[0].ex[1].n, 2);
+  assert.equal(c.workouts[0].ex[2].g, undefined);
+  const old = L.cleanBackup({ app: 'workout-tracker', workouts: [wo('b', '2026-12-02', 'Squat', s(200, 5))] });
+  assert.equal(old.workouts[0].ex[0].g, undefined);
+});
 test('rest clock: counts up without a target, down with one, then shows time over', () => {
   assert.deepEqual(L.restText(42, 0), { text: 'Resting 0:42', over: false });
   assert.deepEqual(L.restText(30, 90), { text: 'Rest 1:00 left', over: false });

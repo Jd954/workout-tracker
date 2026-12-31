@@ -130,7 +130,7 @@ function logView() {
     <div class="row head"><h1>${d.id ? 'Edit workout' : d.label ? esc(d.label) : 'Workout'}</h1>
       <input type="date" id="date" aria-label="Workout date" value="${d.date}" max="${today()}"></div>
     ${timerCard(d)}
-    ${d.ex.map(exerciseCard).join('')}
+    ${L.exerciseBlocks(d.ex).map(b => b.type === 'ss' ? supersetCard(b) : exerciseCard(b.items[0].ex, b.items[0].i)).join('')}
     <button class="btn" data-act="pick">+ Add exercise</button>
     ${d.ex.length ? `<button class="btn primary" data-act="finish">${d.id ? 'Save changes' : 'Finish workout'}</button>` : ''}
     <button class="btn bad" data-act="discard">${d.id ? 'Cancel editing' : 'Discard'}</button>`;
@@ -167,7 +167,63 @@ function exerciseCard(ex, i) {
         <button class="tick ${s.done ? 'done' : ''}" data-act="tick" data-i="${i}" data-j="${j}" aria-pressed="${s.done}" aria-label="Set ${j + 1} done">✓</button>`).join('')}
     </div>
     <button class="link" data-act="add-set" data-i="${i}">+ Add set</button>
+    ${state.draft.ex.length > 1 ? `<button class="link" data-act="ss-pick" data-i="${i}">Superset with…</button>` : ''}
   </section>`;
+}
+
+function setRow(ex, i, j, fields) {
+  const s = ex.sets[j];
+  return `<button class="n" data-act="remove-set" data-i="${i}" data-j="${j}" aria-label="Remove set ${j + 1}">${j + 1}</button>
+    ${fields.map(([f, label]) => `<input inputmode="${f === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" class="${s.done ? 'done' : ''}"
+      data-i="${i}" data-j="${j}" data-f="${f}" aria-label="${esc(ex.name)} set ${j + 1} ${label}" value="${esc(s[f])}" placeholder="${hint(ex, j, f) ?? ''}">`).join('')}
+    <button class="tick ${s.done ? 'done' : ''}" data-act="tick" data-i="${i}" data-j="${j}" aria-pressed="${s.done}" aria-label="${esc(ex.name)} set ${j + 1} done">✓</button>`;
+}
+
+function supersetCard(block) {
+  const rounds = Math.max(...block.items.map(it => it.ex.sets.length), 0);
+  const rows = [];
+  for (let j = 0; j < rounds; j++) {
+    for (const it of block.items) {
+      if (!it.ex.sets[j]) continue;
+      const kind = kindOf(it.ex.name), fields = fieldsFor(kind);
+      const tag = `${block.g}${it.ex.n || ''}`;
+      rows.push(`<div class="ss-name"><b>${esc(tag)}</b> ${esc(it.ex.name)}
+        <button class="link bad" data-act="remove-ex" data-i="${it.i}" aria-label="Remove ${esc(it.ex.name)}">✕</button></div>
+        <div class="sets ss-sets">
+          <span class="h">Set</span><span class="h">${fields[0][1]}</span><span class="h">${fields[1][1]}</span><span class="h">Done</span>
+          ${setRow(it.ex, it.i, j, fields)}
+        </div>`);
+    }
+  }
+  return `<section class="card ex ss">
+    <div class="row"><div><h2>Superset ${esc(block.g)}</h2>
+      <p class="muted">${block.items.map(it => `${esc(block.g)}${it.ex.n} ${esc(it.ex.name)}`).join(' · ')}</p></div></div>
+    ${rows.join('')}
+    <button class="link" data-act="add-round" data-g="${esc(block.g)}">+ Add set</button>
+    <button class="link" data-act="ss-pick" data-i="${block.items[0].i}">Add to superset…</button>
+    <button class="link" data-act="ss-split" data-g="${esc(block.g)}">Split superset</button>
+  </section>`;
+}
+
+function historyTable(w) {
+  return `<table>${L.exerciseBlocks(w.ex).map(b => {
+    if (b.type !== 'ss') {
+      const e = b.items[0].ex;
+      return `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`;
+    }
+    return `<tr><td colspan="2" class="ss-head">Superset ${esc(b.g)}</td></tr>` +
+      b.items.map(it => `<tr><td>${esc(b.g)}${it.ex.n} ${esc(it.ex.name)}</td><td>${setsText(it.ex.name, it.ex.sets)}</td></tr>`).join('');
+  }).join('')}</table>`;
+}
+
+function ssPickSheet(i) {
+  const ex = state.draft.ex, tag = L.cleanGroupTag(ex[i]);
+  const choices = ex.map((e, k) => ({ e, k })).filter(({ e, k }) => k !== i && (!tag || !L.cleanGroupTag(e) || L.cleanGroupTag(e).g !== tag.g));
+  openSheet(`<div class="row"><h2>${tag ? 'Add to superset ' + esc(tag.g) : 'Superset with'}</h2>
+    <button class="link" data-act="close">Close</button></div>
+    <p class="muted" style="margin-bottom:8px">${esc(ex[i].name)}</p>
+    ${choices.length ? choices.map(({ e, k }) => `<button class="item" data-act="ss-join" data-i="${i}" data-k="${k}"><b>${esc(e.name)}</b></button>`).join('')
+      : '<p class="muted">Add another exercise first.</p>'}`);
 }
 
 function startView() {
@@ -197,11 +253,12 @@ function startView() {
 function finish() {
   const d = state.draft;
   // Count ticked sets, plus sets that were typed in but never ticked
-  const ex = d.ex.map(e => ({
+  const ex = L.normalizeGroups(d.ex.map(e => ({
     name: e.name,
+    ...(L.cleanGroupTag(e) || {}),
     sets: e.sets.map((s, i) => [s, resolveSet(e, i)])
       .filter(([s, r]) => (s.done || s.r !== '' || s.m !== '' || s.d !== '') && L.validSet(kindOf(e.name), r)).map(([, r]) => r),
-  })).filter(e => e.sets.length);
+  })).filter(e => e.sets.length));
   if (!ex.length) return toast('Log at least one set first');
   const skipped = d.ex.length - ex.length;
   if (skipped && !confirm(`${skipped} exercise${skipped > 1 ? 's have' : ' has'} no logged sets and won't be saved. Finish anyway?`)) return;
@@ -430,7 +487,7 @@ function calDaySheet(s) {
     `<button class="btn" data-act="plan-day" data-key="${dow}">Edit the ${DAYS[dow]} routine</button>`;
   openSheet(`<div class="row"><h2>${niceDay(s, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><button class="link" data-act="close">Close</button></div>
     ${ws.map(w => `<div class="card inset"><p class="muted good">Logged${w.dur ? ` · ⏱ ${L.duration(w.dur)}` : ''}</p><h2>${esc(w.label || 'Workout')}</h2>
-      <table>${w.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`).join('')}</table></div>`).join('')}
+      ${historyTable(w)}</div>`).join('')}
     ${s === today() && L.isPlanned(p.day) && !state.draft && !ws.length ? `<button class="btn primary" data-act="plan-start" data-date="${s}" style="margin-bottom:10px">Set up this workout</button>` : ''}
     ${plan}`);
 }
@@ -469,7 +526,7 @@ function historyView() {
   return `<div class="head"><h1>History</h1></div>` + (ws.length ? ws.map(w => `<section class="card">
       <div class="row"><div><h2>${niceDay(w.date)}</h2>${workoutMeta(w)}</div><span><button class="link" data-act="edit" data-id="${esc(w.id)}">Edit</button>
         <button class="link bad" data-act="delete" data-id="${esc(w.id)}">Delete</button></span></div>
-      <table>${w.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`).join('')}</table></section>`).join('')
+      ${historyTable(w)}</section>`).join('')
     : `<div class="card"><p>Finished workouts are listed here.</p></div>`);
 }
 
@@ -660,7 +717,17 @@ const actions = {
   'once-skip': d => { state.overrides[d.date] = { skip: true }; savedDay(d.date); },
   'once-edit': d => { state.overrides[d.date] = copyDay(L.planFor(d.date, state.plan, state.overrides).day); savedPlan(d.date); },
   'once-reset': d => { delete state.overrides[d.date]; savedDay(d.date); },
-  repeat: d => { startDraft([...new Set(state.workouts.find(w => w.id === d.id).ex.map(e => e.name))]); changed(); scrollTo(0, 0); },
+  repeat: d => {
+    const w = state.workouts.find(x => x.id === d.id);
+    startDraft();
+    for (const e of w.ex) {
+      addExercise(e.name);
+      const tag = L.cleanGroupTag(e), added = state.draft.ex[state.draft.ex.length - 1];
+      if (tag) { added.g = tag.g; added.n = tag.n; }
+    }
+    state.draft.ex = L.normalizeGroups(state.draft.ex);
+    changed(); scrollTo(0, 0);
+  },
   pick: () => pickSheet(),
   choose: d => {
     if (ui.pickFor !== null) {
@@ -672,13 +739,25 @@ const actions = {
   },
   create: d => { state.custom.push({ name: d.name, kind: d.kind }); actions.choose(d); },
   'add-set': d => { state.draft.ex[d.i].sets.push(blankSet()); changed(); },
+  'add-round': d => {
+    state.draft.ex.forEach(e => { const tag = L.cleanGroupTag(e); if (tag && tag.g === d.g) e.sets.push(blankSet()); });
+    changed();
+  },
+  'ss-pick': d => ssPickSheet(Number(d.i)),
+  'ss-join': d => {
+    state.draft.ex = L.groupExercises(state.draft.ex, [Number(d.i), Number(d.k)]);
+    closeSheet(); changed();
+  },
+  'ss-split': d => { state.draft.ex = L.ungroupExercises(state.draft.ex, d.g); changed(); },
   'remove-set': d => {
     if (!confirm(`Remove set ${Number(d.j) + 1}?`)) return;
     state.draft.ex[d.i].sets.splice(d.j, 1); changed();
   },
   'remove-ex': d => {
     if (!confirm(`Remove ${state.draft.ex[d.i].name}?`)) return;
-    state.draft.ex.splice(d.i, 1); changed();
+    state.draft.ex.splice(d.i, 1);
+    state.draft.ex = L.normalizeGroups(state.draft.ex);
+    changed();
   },
   tick: d => {
     const ex = state.draft.ex[d.i], s = ex.sets[d.j];
@@ -702,6 +781,7 @@ const actions = {
     if (state.draft && !confirm('You have a workout in progress. Discard it and edit this one?')) return;
     const w = state.workouts.find(x => x.id === d.id), str = v => (v === null || v === undefined ? '' : String(v));
     state.draft = { id: w.id, date: w.date, at: w.at, rest: null, dur: w.dur, label: w.label || '', ex: w.ex.map(e => ({ name: e.name,
+      ...(L.cleanGroupTag(e) || {}),
       sets: e.sets.map(s => ({ w: str(L.convert(s.w, s.u, state.unit)), r: str(s.r), m: str(s.m), d: str(s.d), done: true })) })) };
     ui.tab = 'log'; changed(); scrollTo(0, 0);
   },
