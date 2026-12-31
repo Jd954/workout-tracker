@@ -13,7 +13,8 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 const state = { unit: 'lb', custom: [], workouts: [], plan: L.cleanPlan(null), overrides: {}, draft: null, lastBackup: null,
   planChanged: false, restAlert: 90 };
 const REST_OPTIONS = [0, 60, 90, 120, 180]; // seconds; 0 = no alert
-const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null };
+const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null,
+  importing: false, importText: '', importPreview: null };
 let loadFailed = false;
 // One-shot animations, applied by the next render() and then cleared.
 const fx = { enter: false, pop: null, celebrate: false, newEx: false, month: 0 };
@@ -124,13 +125,15 @@ function resolveSet(ex, i) {
 }
 
 function logView() {
+  if (ui.importPreview) return importPreviewView();
+  if (ui.importText !== null && ui.importing) return importPasteView();
   if (!state.draft) return startView();
   const d = state.draft;
   return `
     <div class="row head"><h1>${d.id ? 'Edit workout' : d.label ? esc(d.label) : 'Workout'}</h1>
       <input type="date" id="date" aria-label="Workout date" value="${d.date}" max="${today()}"></div>
     ${timerCard(d)}
-    ${d.ex.map(exerciseCard).join('')}
+    ${L.exerciseBlocks(d.ex).map(b => b.type === 'ss' ? supersetCard(b) : exerciseCard(b.items[0].ex, b.items[0].i)).join('')}
     <button class="btn" data-act="pick">+ Add exercise</button>
     ${d.ex.length ? `<button class="btn primary" data-act="finish">${d.id ? 'Save changes' : 'Finish workout'}</button>` : ''}
     <button class="btn bad" data-act="discard">${d.id ? 'Cancel editing' : 'Discard'}</button>`;
@@ -138,8 +141,8 @@ function logView() {
 
 function timerCard(d) {
   if (d.id) return '';
-  if (!d.started) return `<div class="card"><button class="btn primary" data-act="timer-start">Start timer</button>
-    <p class="muted" style="text-align:center;margin-top:8px">Map out your exercises below, then start the clock when you begin.</p></div>`;
+  if (!d.started) return `<div class="card"><button class="btn primary" data-act="timer-start">Start Workout</button>
+    <p class="muted" style="text-align:center;margin-top:8px">Add your exercises, then tap Start Workout when you begin.</p></div>`;
   const sets = d.ex.flatMap(e => e.sets), done = sets.filter(x => x.done).length, pct = sets.length ? Math.round(done / sets.length * 100) : 0;
   return `<div class="card timer-card${d.ended ? ' finished' : ''}">
     <div class="row"><span><span class="muted">${d.ended ? 'Finished in' : '<i class="live"></i>Workout time'}</span>
@@ -167,7 +170,63 @@ function exerciseCard(ex, i) {
         <button class="tick ${s.done ? 'done' : ''}" data-act="tick" data-i="${i}" data-j="${j}" aria-pressed="${s.done}" aria-label="Set ${j + 1} done">✓</button>`).join('')}
     </div>
     <button class="link" data-act="add-set" data-i="${i}">+ Add set</button>
+    ${state.draft.ex.length > 1 ? `<button class="link" data-act="ss-pick" data-i="${i}">Superset with…</button>` : ''}
   </section>`;
+}
+
+function setRow(ex, i, j, fields) {
+  const s = ex.sets[j];
+  return `<button class="n" data-act="remove-set" data-i="${i}" data-j="${j}" aria-label="Remove set ${j + 1}">${j + 1}</button>
+    ${fields.map(([f, label]) => `<input inputmode="${f === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" class="${s.done ? 'done' : ''}"
+      data-i="${i}" data-j="${j}" data-f="${f}" aria-label="${esc(ex.name)} set ${j + 1} ${label}" value="${esc(s[f])}" placeholder="${hint(ex, j, f) ?? ''}">`).join('')}
+    <button class="tick ${s.done ? 'done' : ''}" data-act="tick" data-i="${i}" data-j="${j}" aria-pressed="${s.done}" aria-label="${esc(ex.name)} set ${j + 1} done">✓</button>`;
+}
+
+function supersetCard(block) {
+  const rounds = Math.max(...block.items.map(it => it.ex.sets.length), 0);
+  const rows = [];
+  for (let j = 0; j < rounds; j++) {
+    for (const it of block.items) {
+      if (!it.ex.sets[j]) continue;
+      const kind = kindOf(it.ex.name), fields = fieldsFor(kind);
+      const tag = `${block.g}${it.ex.n || ''}`;
+      rows.push(`<div class="ss-name"><b>${esc(tag)}</b> ${esc(it.ex.name)}
+        <button class="link bad" data-act="remove-ex" data-i="${it.i}" aria-label="Remove ${esc(it.ex.name)}">✕</button></div>
+        <div class="sets ss-sets">
+          <span class="h">Set</span><span class="h">${fields[0][1]}</span><span class="h">${fields[1][1]}</span><span class="h">Done</span>
+          ${setRow(it.ex, it.i, j, fields)}
+        </div>`);
+    }
+  }
+  return `<section class="card ex ss">
+    <div class="row"><div><h2>Superset ${esc(block.g)}</h2>
+      <p class="muted">${block.items.map(it => `${esc(block.g)}${it.ex.n} ${esc(it.ex.name)}`).join(' · ')}</p></div></div>
+    ${rows.join('')}
+    <button class="link" data-act="add-round" data-g="${esc(block.g)}">+ Add set</button>
+    <button class="link" data-act="ss-pick" data-i="${block.items[0].i}">Add to superset…</button>
+    <button class="link" data-act="ss-split" data-g="${esc(block.g)}">Split superset</button>
+  </section>`;
+}
+
+function historyTable(w) {
+  return `<table>${L.exerciseBlocks(w.ex).map(b => {
+    if (b.type !== 'ss') {
+      const e = b.items[0].ex;
+      return `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`;
+    }
+    return `<tr><td colspan="2" class="ss-head">Superset ${esc(b.g)}</td></tr>` +
+      b.items.map(it => `<tr><td>${esc(b.g)}${it.ex.n} ${esc(it.ex.name)}</td><td>${setsText(it.ex.name, it.ex.sets)}</td></tr>`).join('');
+  }).join('')}</table>`;
+}
+
+function ssPickSheet(i) {
+  const ex = state.draft.ex, tag = L.cleanGroupTag(ex[i]);
+  const choices = ex.map((e, k) => ({ e, k })).filter(({ e, k }) => k !== i && (!tag || !L.cleanGroupTag(e) || L.cleanGroupTag(e).g !== tag.g));
+  openSheet(`<div class="row"><h2>${tag ? 'Add to superset ' + esc(tag.g) : 'Superset with'}</h2>
+    <button class="link" data-act="close">Close</button></div>
+    <p class="muted" style="margin-bottom:8px">${esc(ex[i].name)}</p>
+    ${choices.length ? choices.map(({ e, k }) => `<button class="item" data-act="ss-join" data-i="${i}" data-k="${k}"><b>${esc(e.name)}</b></button>`).join('')
+      : '<p class="muted">Add another exercise first.</p>'}`);
 }
 
 function startView() {
@@ -187,6 +246,7 @@ function startView() {
       <p class="muted">${tp.ex.length ? tp.ex.map(e => esc(e.name)).join(', ') : 'Choose your exercises at the gym'}</p>
       <button class="btn primary" data-act="plan-start" data-date="${today()}" style="margin-top:12px">Set up ${esc(tp.label || "today's workout")}</button></section>` : ''}
     <button class="btn${planned ? '' : ' primary'}" data-act="start">New workout</button>
+    <button class="btn" data-act="notes">Import from Notes</button>
     ${repeats.length ? `<h2 class="section">Repeat a workout</h2>
       ${repeats.map(({ w, names }) => `<button class="card item" data-act="repeat" data-id="${esc(w.id)}">
         <span><b>${names.map(esc).join(', ')}</b><span class="muted">Last done ${niceDay(w.date)}</span></span><span class="link row">Start</span></button>`).join('')}`
@@ -194,14 +254,97 @@ function startView() {
     ${stale ? backupCard() : ''}`;
 }
 
+function importPasteView() {
+  return `<div class="row head"><h1>Import from Notes</h1><button class="link" data-act="notes-cancel">Cancel</button></div>
+    <p class="muted" style="margin-bottom:10px">Paste a workout from Apple Notes. You can edit it before anything is saved.</p>
+    <textarea id="notes" class="notes" placeholder="Bench press 3x10 135&#10;Squat 5 sets of 5 @ 225">${esc(ui.importText)}</textarea>
+    <button class="btn primary" data-act="notes-preview">Preview</button>
+    <button class="btn" data-act="notes-file">Choose a text file</button>`;
+}
+
+function previewSetValue(s, field) {
+  const v = s[field];
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function importPreviewView() {
+  const p = ui.importPreview;
+  const cards = L.exerciseBlocks(p.ex).map(b => {
+    if (b.type !== 'ss') return `<section class="card">${previewExCard(b.items[0].ex, b.items[0].i)}</section>`;
+    return `<section class="card ex ss"><h2>Superset ${esc(b.g)}</h2>
+      ${b.items.map(it => previewExCard(it.ex, it.i, `${b.g}${it.ex.n}`)).join('')}</section>`;
+  }).join('');
+  return `<div class="row head"><h1>Preview</h1><button class="link" data-act="notes-back">Back</button></div>
+    <input type="text" id="import-label" class="wide" maxlength="40" value="${esc(p.label)}" placeholder="Workout name, optional" aria-label="Workout name">
+    <input type="date" id="import-date" class="wide" value="${p.date}" max="${today()}" aria-label="Workout date">
+    ${p.ex.length ? cards : '<div class="card"><p>No exercises were found. Go back and edit the note.</p></div>'}
+    ${p.unread.length ? `<section class="card"><h2>Could not read</h2>
+      <p class="muted" style="margin:6px 0 8px">These lines were left out. Fix them in the note, or save the rest.</p>
+      ${p.unread.map(u => `<p class="unread">Line ${u.line}: ${esc(u.text)}</p>`).join('')}</section>` : ''}
+    <button class="btn primary" data-act="notes-save">Save to History</button>
+    <button class="btn" data-act="notes-log">Log this now</button>`;
+}
+
+function previewExCard(ex, i, tag) {
+  const kind = kindOf(ex.name), fields = fieldsFor(kind);
+  return `<div class="preview-ex">
+    <label class="muted">${tag ? esc(tag) + ' ' : ''}Exercise</label>
+    <input type="text" class="wide" data-iname="${i}" maxlength="60" value="${esc(ex.name)}" aria-label="Exercise name">
+    <div class="sets">
+      <span class="h">Set</span><span class="h">${fields[0][1]}</span><span class="h">${fields[1][1]}</span><span class="h"></span>
+      ${ex.sets.map((s, j) => `<span class="n">${j + 1}</span>
+        ${fields.map(([f]) => `<input inputmode="${f === 'r' ? 'numeric' : 'decimal'}" data-pi="${i}" data-pj="${j}" data-pfld="${f}"
+          value="${esc(previewSetValue(s, f))}" aria-label="Set ${j + 1}">`).join('')}
+        <span></span>`).join('')}
+    </div>
+  </div>`;
+}
+
+function parsedPreview(text) {
+  const parsed = L.parseNotes(text, allExercises(), state.unit);
+  return {
+    label: parsed.label, date: today(), unread: parsed.unread,
+    ex: parsed.ex.map(e => ({
+      name: e.name, ...(e.g ? { g: e.g, n: e.n } : {}),
+      sets: (e.sets.length ? e.sets : [{ w: '', r: '', m: '', d: '', u: state.unit }]).map(s => ({
+        w: previewSetValue(s, 'w'), r: previewSetValue(s, 'r'), m: previewSetValue(s, 'm'), d: previewSetValue(s, 'd'),
+        u: s.u || state.unit,
+      })),
+    })),
+  };
+}
+
+function previewExercises() {
+  return L.normalizeGroups(ui.importPreview.ex.map(e => ({
+    name: e.name.trim().slice(0, 60),
+    ...(L.cleanGroupTag(e) || {}),
+    sets: e.sets.map(s => ({ w: L.num(s.w), r: L.num(s.r), m: L.num(s.m), d: L.num(s.d), u: s.u || state.unit }))
+      .filter(s => L.validSet(kindOf(e.name), s)),
+  })).filter(e => e.name && e.sets.length));
+}
+
+function rememberNames(ex) {
+  const known = new Set(allExercises().map(e => e.name));
+  for (const e of ex) if (!known.has(e.name)) {
+    state.custom.push({ name: e.name, kind: e.sets.every(s => s.w === null) ? 'body' : 'weight' });
+    known.add(e.name);
+  }
+}
+
+function confirmUnread() {
+  const n = ui.importPreview.unread.length;
+  return !n || confirm(`${n} line${n > 1 ? 's' : ''} could not be read and will be left out. Save the rest?`);
+}
+
 function finish() {
   const d = state.draft;
   // Count ticked sets, plus sets that were typed in but never ticked
-  const ex = d.ex.map(e => ({
+  const ex = L.normalizeGroups(d.ex.map(e => ({
     name: e.name,
+    ...(L.cleanGroupTag(e) || {}),
     sets: e.sets.map((s, i) => [s, resolveSet(e, i)])
       .filter(([s, r]) => (s.done || s.r !== '' || s.m !== '' || s.d !== '') && L.validSet(kindOf(e.name), r)).map(([, r]) => r),
-  })).filter(e => e.sets.length);
+  })).filter(e => e.sets.length));
   if (!ex.length) return toast('Log at least one set first');
   const skipped = d.ex.length - ex.length;
   if (skipped && !confirm(`${skipped} exercise${skipped > 1 ? 's have' : ' has'} no logged sets and won't be saved. Finish anyway?`)) return;
@@ -430,7 +573,7 @@ function calDaySheet(s) {
     `<button class="btn" data-act="plan-day" data-key="${dow}">Edit the ${DAYS[dow]} routine</button>`;
   openSheet(`<div class="row"><h2>${niceDay(s, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><button class="link" data-act="close">Close</button></div>
     ${ws.map(w => `<div class="card inset"><p class="muted good">Logged${w.dur ? ` · ⏱ ${L.duration(w.dur)}` : ''}</p><h2>${esc(w.label || 'Workout')}</h2>
-      <table>${w.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`).join('')}</table></div>`).join('')}
+      ${historyTable(w)}</div>`).join('')}
     ${s === today() && L.isPlanned(p.day) && !state.draft && !ws.length ? `<button class="btn primary" data-act="plan-start" data-date="${s}" style="margin-bottom:10px">Set up this workout</button>` : ''}
     ${plan}`);
 }
@@ -469,7 +612,7 @@ function historyView() {
   return `<div class="head"><h1>History</h1></div>` + (ws.length ? ws.map(w => `<section class="card">
       <div class="row"><div><h2>${niceDay(w.date)}</h2>${workoutMeta(w)}</div><span><button class="link" data-act="edit" data-id="${esc(w.id)}">Edit</button>
         <button class="link bad" data-act="delete" data-id="${esc(w.id)}">Delete</button></span></div>
-      <table>${w.ex.map(e => `<tr><td>${esc(e.name)}</td><td>${setsText(e.name, e.sets)}</td></tr>`).join('')}</table></section>`).join('')
+      ${historyTable(w)}</section>`).join('')
     : `<div class="card"><p>Finished workouts are listed here.</p></div>`);
 }
 
@@ -631,7 +774,67 @@ const savedDay = date => { state.planChanged = true; save(); if (ui.tab === 'pla
 // Remember when an empty routine day first gets a plan, so earlier weeks don't show as missed.
 const markSince = key => { if (!isDate(key) && !L.isPlanned(state.plan[key])) state.plan[key].since = today(); };
 const actions = {
-  tab: d => { if (ui.tab !== d.tab) fx.enter = true; ui.tab = d.tab; render(); scrollTo(0, 0); },
+  tab: d => { if (ui.tab !== d.tab) fx.enter = true; ui.tab = d.tab; ui.importing = false; ui.importPreview = null; render(); scrollTo(0, 0); },
+  notes: () => {
+    if (state.draft && !confirm('You have a workout in progress. Importing will leave it open until you finish or discard it. Continue?')) return;
+    ui.importing = true; ui.importPreview = null; ui.importText = ui.importText || '';
+    render(); scrollTo(0, 0);
+  },
+  'notes-cancel': () => { ui.importing = false; ui.importPreview = null; render(); },
+  'notes-preview': () => {
+    const text = ($('#notes') && $('#notes').value) || ui.importText;
+    ui.importText = text;
+    if (!text.trim()) return toast('Paste a workout first');
+    ui.importPreview = parsedPreview(text);
+    render(); scrollTo(0, 0);
+  },
+  'notes-back': () => { ui.importPreview = null; ui.importing = true; render(); },
+  'notes-file': () => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.txt,text/plain' });
+    input.onchange = async () => {
+      try {
+        ui.importText = await input.files[0].text();
+        ui.importPreview = parsedPreview(ui.importText);
+        render(); scrollTo(0, 0);
+      } catch (e) { toast('Could not read that file'); }
+    };
+    input.click();
+  },
+  'notes-save': () => {
+    const p = ui.importPreview;
+    if (!confirmUnread()) return;
+    const ex = previewExercises();
+    if (!ex.length) return toast('Add at least one set before saving');
+    if (state.draft && !confirm('You have a workout in progress. Save this import to History and keep logging?')) return;
+    rememberNames(ex);
+    const workout = { id: `${Date.now()}`, date: p.date, at: Date.now(), ...(p.label ? { label: p.label.slice(0, 40) } : {}), ex };
+    const before = state.workouts;
+    state.workouts = state.workouts.concat(workout);
+    if (!save()) { state.workouts = before; return; }
+    ui.importing = false; ui.importPreview = null; ui.importText = '';
+    ui.tab = 'history'; fx.enter = true; render(); scrollTo(0, 0);
+    toast('Workout saved');
+  },
+  'notes-log': () => {
+    const p = ui.importPreview;
+    if (!confirmUnread()) return;
+    if (state.draft && !confirm('You have a workout in progress. Discard it and log this one?')) return;
+    const ex = previewExercises();
+    if (!ex.length && !p.ex.length) return toast('Add at least one exercise first');
+    rememberNames(p.ex.filter(e => e.name.trim()));
+    startDraft([], p.label);
+    state.draft.date = p.date;
+    state.draft.ex = p.ex.filter(e => e.name.trim()).map(e => ({
+      name: e.name.trim().slice(0, 60),
+      ...(L.cleanGroupTag(e) || {}),
+      sets: (e.sets.length ? e.sets : [blankSet()]).map(s => ({
+        w: previewSetValue(s, 'w'), r: previewSetValue(s, 'r'), m: previewSetValue(s, 'm'), d: previewSetValue(s, 'd'), done: false,
+      })),
+    }));
+    state.draft.ex = L.normalizeGroups(state.draft.ex);
+    ui.importing = false; ui.importPreview = null; ui.importText = '';
+    changed(); scrollTo(0, 0);
+  },
   start: () => { startDraft(); fx.enter = true; changed(); pickSheet(); },
   'rest-cycle': () => {
     state.restAlert = REST_OPTIONS[(REST_OPTIONS.indexOf(state.restAlert) + 1) % REST_OPTIONS.length];
@@ -660,7 +863,17 @@ const actions = {
   'once-skip': d => { state.overrides[d.date] = { skip: true }; savedDay(d.date); },
   'once-edit': d => { state.overrides[d.date] = copyDay(L.planFor(d.date, state.plan, state.overrides).day); savedPlan(d.date); },
   'once-reset': d => { delete state.overrides[d.date]; savedDay(d.date); },
-  repeat: d => { startDraft([...new Set(state.workouts.find(w => w.id === d.id).ex.map(e => e.name))]); changed(); scrollTo(0, 0); },
+  repeat: d => {
+    const w = state.workouts.find(x => x.id === d.id);
+    startDraft();
+    for (const e of w.ex) {
+      addExercise(e.name);
+      const tag = L.cleanGroupTag(e), added = state.draft.ex[state.draft.ex.length - 1];
+      if (tag) { added.g = tag.g; added.n = tag.n; }
+    }
+    state.draft.ex = L.normalizeGroups(state.draft.ex);
+    changed(); scrollTo(0, 0);
+  },
   pick: () => pickSheet(),
   choose: d => {
     if (ui.pickFor !== null) {
@@ -672,13 +885,25 @@ const actions = {
   },
   create: d => { state.custom.push({ name: d.name, kind: d.kind }); actions.choose(d); },
   'add-set': d => { state.draft.ex[d.i].sets.push(blankSet()); changed(); },
+  'add-round': d => {
+    state.draft.ex.forEach(e => { const tag = L.cleanGroupTag(e); if (tag && tag.g === d.g) e.sets.push(blankSet()); });
+    changed();
+  },
+  'ss-pick': d => ssPickSheet(Number(d.i)),
+  'ss-join': d => {
+    state.draft.ex = L.groupExercises(state.draft.ex, [Number(d.i), Number(d.k)]);
+    closeSheet(); changed();
+  },
+  'ss-split': d => { state.draft.ex = L.ungroupExercises(state.draft.ex, d.g); changed(); },
   'remove-set': d => {
     if (!confirm(`Remove set ${Number(d.j) + 1}?`)) return;
     state.draft.ex[d.i].sets.splice(d.j, 1); changed();
   },
   'remove-ex': d => {
     if (!confirm(`Remove ${state.draft.ex[d.i].name}?`)) return;
-    state.draft.ex.splice(d.i, 1); changed();
+    state.draft.ex.splice(d.i, 1);
+    state.draft.ex = L.normalizeGroups(state.draft.ex);
+    changed();
   },
   tick: d => {
     const ex = state.draft.ex[d.i], s = ex.sets[d.j];
@@ -702,6 +927,7 @@ const actions = {
     if (state.draft && !confirm('You have a workout in progress. Discard it and edit this one?')) return;
     const w = state.workouts.find(x => x.id === d.id), str = v => (v === null || v === undefined ? '' : String(v));
     state.draft = { id: w.id, date: w.date, at: w.at, rest: null, dur: w.dur, label: w.label || '', ex: w.ex.map(e => ({ name: e.name,
+      ...(L.cleanGroupTag(e) || {}),
       sets: e.sets.map(s => ({ w: str(L.convert(s.w, s.u, state.unit)), r: str(s.r), m: str(s.m), d: str(s.d), done: true })) })) };
     ui.tab = 'log'; changed(); scrollTo(0, 0);
   },
@@ -733,7 +959,11 @@ document.addEventListener('click', e => {
   if (b) actions[b.dataset.act](b.dataset);
 });
 document.addEventListener('input', e => {
-  const { i, j, f, key, k, pf } = e.target.dataset;
+  const { i, j, f, key, k, pf, pi, pj, pfld, iname } = e.target.dataset;
+  if (e.target.id === 'notes') { ui.importText = e.target.value; return; }
+  if (e.target.id === 'import-label' && ui.importPreview) { ui.importPreview.label = e.target.value; return; }
+  if (iname !== undefined && ui.importPreview) { ui.importPreview.ex[iname].name = e.target.value; return; }
+  if (pfld && ui.importPreview) { ui.importPreview.ex[pi].sets[pj][pfld] = e.target.value; return; }
   if (e.target.id === 'plan-label') { markSince(key); planDay(key).label = e.target.value; state.planChanged = true; return save(); }
   if (pf) { planDay(key).ex[k][pf] = e.target.value; state.planChanged = true; return save(); }
   if (!f) return;
@@ -746,6 +976,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'exercise') { ui.exercise = e.target.value; render(); }
   if (e.target.id === 'date') { if (e.target.value && e.target.value <= today()) state.draft.date = e.target.value; changed(); }
+  if (e.target.id === 'import-date' && ui.importPreview && e.target.value && e.target.value <= today()) ui.importPreview.date = e.target.value;
 });
 addEventListener('resize', drawCharts);
 let swipeX = null;
