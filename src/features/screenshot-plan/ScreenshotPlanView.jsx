@@ -1,18 +1,6 @@
-// Owned by slice: screenshot-plan
-import { PlaceholderCard } from '../../components/PlaceholderCard.jsx';
-
+// Owned by slice: screenshot-plan. Lazy; Tesseract loads later, only after an image is chosen.
+import { lazy, Suspense } from 'react';
+const ScreenshotPlanScreen = lazy(() => import('./ScreenshotPlanScreen.jsx').then(m => ({ default: m.ScreenshotPlanScreen })));
 export function ScreenshotPlanView({ onBack }) {
-  return (
-    <>
-      <div className="row head">
-        <h1>Screenshot to Plan</h1>
-        <button type="button" className="link" onClick={onBack}>Back</button>
-      </div>
-      <PlaceholderCard
-        title="Create Plan from Screenshot"
-        description="Upload a workout plan screenshot, parse days and exercises, edit, and save as your plan or templates."
-        slice="src/features/screenshot-plan/*"
-      />
-    </>
-  );
+  return <Suspense fallback={null}><ScreenshotPlanScreen onBack={onBack} /></Suspense>;
 }

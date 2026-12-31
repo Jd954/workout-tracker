@@ -1,17 +1,6 @@
-// Owned by slice: plan
-import { PlaceholderCard } from '../../components/PlaceholderCard.jsx';
-
+// Owned by slice: plan. Loaded when the Plan tab opens, so it stays out of the first load.
+import { lazy, Suspense } from 'react';
+const PlanScreen = lazy(() => import('./PlanScreen.jsx').then(m => ({ default: m.PlanScreen })));
 export function PlanTab() {
-  return (
-    <>
-      <div className="row head">
-        <h1>Plan</h1>
-      </div>
-      <PlaceholderCard
-        title="Weekly Plan & Calendar"
-        description="Weekly routine editor, monthly calendar with status dots, and one-off day overrides."
-        slice="src/features/plan/*"
-      />
-    </>
-  );
+  return <Suspense fallback={null}><PlanScreen /></Suspense>;
 }
