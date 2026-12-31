@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { duration, restText } from '../../lib/logic.js';
+import { duration } from '../../lib/logic.js';
 import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 
 export function TimerCard({ draft }) {
-  const { state, startWorkoutTimer, cycleRestAlert } = useWorkoutStore();
+  const { startWorkoutTimer } = useWorkoutStore();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -31,8 +31,6 @@ export function TimerCard({ draft }) {
   const done = sets.filter(s => s.done).length;
   const pct = sets.length ? Math.round((done / sets.length) * 100) : 0;
   const elapsedSec = ((draft.ended || now) - draft.started) / 1000;
-  const restSec = draft.rest && !draft.ended ? Math.max(0, Math.floor((now - draft.rest) / 1000)) : null;
-  const rest = restSec !== null ? restText(restSec, state.restAlert) : null;
 
   return (
     <div className={`card timer-card${draft.ended ? ' finished' : ''}`}>
@@ -42,19 +40,6 @@ export function TimerCard({ draft }) {
             {draft.ended ? 'Finished in' : <><i className="live" />Workout time</>}
           </span>
           <b className={`clock${draft.ended ? ' up' : ''}`}>{duration(elapsedSec)}</b>
-        </span>
-        <span className="rest-box">
-          {rest && <span className={`rest-label${rest.over ? ' over' : ''}`}>{rest.text}</span>}
-          {!draft.ended && (
-            <button
-              type="button"
-              className="chip"
-              onClick={cycleRestAlert}
-              aria-label={`Rest alert: ${state.restAlert ? duration(state.restAlert) : 'off'}. Tap to change`}
-            >
-              {state.restAlert ? `🔔 ${duration(state.restAlert)}` : '🔕 Off'}
-            </button>
-          )}
         </span>
       </div>
       <div className="bar-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Sets done">

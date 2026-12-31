@@ -6,10 +6,20 @@ export const today = () => dayString(new Date());
 
 export const fmt = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
-export function niceDay(s, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Same output as toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+// without the slow first-use Intl setup on startup.
+export function niceDay(s, opts) {
   if (!s) return '';
-  const options = s.slice(0, 4) !== today().slice(0, 4) ? { ...opts, year: 'numeric' } : opts;
-  return parseDay(s).toLocaleDateString('en-US', options);
+  if (opts) {
+    const options = s.slice(0, 4) !== today().slice(0, 4) ? { ...opts, year: 'numeric' } : opts;
+    return parseDay(s).toLocaleDateString('en-US', options);
+  }
+  const d = parseDay(s);
+  const year = s.slice(0, 4) !== today().slice(0, 4) ? `, ${d.getFullYear()}` : '';
+  return `${WD[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}${year}`;
 }
 
 export function fieldsFor(kind, unit) {

@@ -162,3 +162,31 @@ All slices read `state` and call mutators from `useWorkoutStore()`:
 - **Goal:** Port JSON backup download/Web Share and file restore (supporting both v1 and v2 backup files) plus 30-day / plan-changed backup reminder status.
 - **Entry point:** `BackupView({ onBack })` routed from `MoreTab`.
 - **Owned files:** `src/features/backup/*`, `tests/backup.test.js`
+
+---
+
+## Phase 2 shell mount points (branch `rw-shell`)
+
+The shell now has four tabs, **Log, Plan, Progress, History**, plus a settings gear in the Log header. The More tab is gone. UX reference: `docs/ux-spec.md`.
+
+| Slice | Mount point | Contract |
+| --- | --- | --- |
+| 1 templates | Log screen, `<TemplatesSection />` in `src/features/workout/WorkoutTab.jsx` | Keep the named export `TemplatesSection`. Rendered under the New Workout button. |
+| 8 plan | Tab `plan`, lazy `src/features/plan/PlanTab.jsx`, wrapped in `<div data-mount="plan">` | Keep the named export `PlanTab`. Owns the Templates/Week segments. |
+| 2 screenshot-plan | Reached from Plan | Keep `ScreenshotPlanView({ onBack })`. Import it from Plan (lazy import keeps it out of the startup bundle). |
+| 9 notes-import | Reached from Plan | Keep `NotesImportView({ onBack })`, lazy. |
+| 7 progress | Tab `progress`, lazy `src/features/progress/ProgressTab.jsx`, `<div data-mount="progress">` | Keep `ProgressTab`. Add Lifts/Body segments here. |
+| 4 body-metrics | Body segment inside Progress | Keep `BodyMetricsView`; it may drop the `onBack` prop when embedded. |
+| 6 history | Tab `history`, lazy `src/features/history/HistoryTab.jsx`, `<div data-mount="history">` | Keep `HistoryTab`. |
+| 10 backup | Settings gear -> **Backup & Restore**, lazy `src/features/backup/BackupView.jsx`, `<div data-mount="backup">` | Keep `BackupView({ onBack })`. `onBack` returns to Settings. |
+| 5 exercise-notes | `<ExerciseNoteBadge exerciseName note />` in `ExerciseCard.jsx` and `SupersetCard.jsx` | Keep that export and prop names. |
+| 3 plate-calculator | Done in the shell: `PlateSheet` bottom sheet from any weight field's **Plates** button, plus Settings -> Plate calculator | `src/lib/plates.js` holds the math and settings (`workout-tracker-plates-v1`). |
+
+Shared pieces:
+- `BottomSheet({ open, title, onClose, children })` in `src/components/BottomSheet.jsx` is the one sheet for all slices.
+- Design tokens and primitives live in `src/styles/app.css`. Tap targets are at least 44px. Dark mode follows `prefers-color-scheme`.
+- Set rows are `Set | Previous | lb | Reps | ✓` via `src/features/workout/SetRows.jsx`.
+- The active workout is full screen (`.active-workout`). Minimize shows `ResumeBar` above the tabs.
+- The rest timer is the compact `.rest-bar` at the bottom of the active workout.
+- Tabs other than Log, plus Settings, plates, and backup, are lazy chunks. Keep heavy code (OCR, charts) behind `import()` so the startup bundle stays under 60 KB raw.
+- `niceDay(s)` without options avoids `Intl` on startup. Pass options only when a different format is needed.

@@ -25,3 +25,33 @@
 ## Why We Chose Preact (`preact/compat`)
 1. **React 19** hit the FCP/LCP speed target (-43% to -50% via inlined CSS + single ES module), **but** blew past the JS size budget at **264.7 KB raw / 82.3 KB gzipped** (3.2× baseline) and regressed cold nav-to-open by +51.9% (123 ms vs 81 ms).
 2. **Preact via `preact/compat`** uses the **exact same React JSX + hooks component code** (zero rewrite for feature workers), while slashing total JS to **56.5 KB raw / 20.0 KB gzipped** — **30.2% smaller raw, 22.0% smaller transferred, and 43–50% faster FCP/LCP/TTI** than baseline, with only **1 runtime dependency** (`preact`).
+
+## Phase 2 shell (`rw-shell`) — re-measured Dec 31, 2026
+
+Same method as above: gzip static server, mobile Lighthouse ×5 median, headless Chrome 390×844 with 4× CPU throttling ×5 median for open-workout.
+
+Changes aimed at cold open:
+- `niceDay()` no longer calls `toLocaleDateString` on startup. CPU profiling showed the first `Intl` date format was the largest JS cost on the Log screen (about 4–5 ms unthrottled, more at 4×).
+- Plan, Progress, History, Settings, the plate calculator, and Backup are lazy chunks, loaded on first use.
+- The Log screen renders less: the rest display moved to the compact bottom rest bar.
+
+| Metric | Baseline (`790ec74`) | Phase 1 (`1d1dc7b`) | Phase 2 shell (`rw-shell`) | Shell vs baseline |
+| --- | ---: | ---: | ---: | ---: |
+| Lighthouse Performance Score | 100 | 100 | 100 | 0 |
+| First Contentful Paint (FCP) | 1,052 ms | 601 ms | **601 ms** | **-42.9%** |
+| Largest Contentful Paint (LCP) | 1,202 ms | 601 ms | **601 ms** | **-50.0%** |
+| Total Blocking Time (TBT) | 0 ms | 0 ms | 0 ms | 0 |
+| Lighthouse TTI | 1,202 ms | 601 ms | **601 ms** | **-50.0%** |
+| Total JS Transferred (gzip) | 25,615 B | 20,583 B | 21,398 B | -16.5% |
+| Total JS Resource Size (raw) | 81,013 B | 59,059 B | **58,353 B** | **-28.0%** |
+| Click-to-open Workout (4× CPU) | 22 ms (27 ms re-measured) | 19 ms | 28 ms | +27% vs recorded, about equal to re-measured baseline |
+| Cold Nav-to-open Workout (4× CPU) | 81 ms (73 ms re-measured) | 103 ms (100 ms re-measured) | 89 ms | +9.9% vs recorded, +22% vs re-measured baseline |
+
+Re-measured columns were taken back to back in the same session. The Mac was busier than during Phase 1 (load average about 3–6, versus a quiet machine earlier), and baseline itself came in at 73 ms instead of 81 ms.
+
+### Why cold open is still not 20% faster
+Trace breakdown of cold nav-to-open (4× CPU):
+- The New Workout button is inserted earlier than in the baseline (about 30–38 ms vs about 44–50 ms). Startup JS is not the problem anymore.
+- After the button is in the DOM, the baseline yields to the benchmark's polling within about 1–5 ms. The Preact build does not yield for about 20 ms. In that window Chrome finishes parsing and fires `load`, then does a forced style/layout pass (about 15 ms, including first system-font lookup and text shaping) before the next task runs. The baseline pays a similar layout, but it overlaps with parsing because its scripts are classic scripts at the end of `<body>` and its static tab bar is already in the HTML.
+- Tried and rejected: removing StrictMode (no change), deferring service-worker registration (no change), removing CSS or shadows (no change), a pre-rendered static shell or hidden warm-up text (no reliable gain, and a pre-rendered New Workout button could be clicked before its handler exists), and switching fonts (no change).
+- Result: cold open improved from Phase 1's 103 ms to about 89 ms, but it is still slower than the baseline's 81 ms, so the 20% target (≤ 65 ms) is not met on this metric. FCP, LCP, TTI, and raw JS size are more than 20% better. Gzip JS is 16.5% smaller than baseline, short of 20%, because the shell adds the full-screen workout, rest bar, settings, and Previous column.

@@ -1,32 +1,38 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { WorkoutProvider, useWorkoutStore } from './store/useWorkoutStore.jsx';
 import { BottomNav } from './components/BottomNav.jsx';
 import { Toast } from './components/Toast.jsx';
-import { WorkoutTab } from './features/workout/WorkoutTab.jsx';
-import { HistoryTab } from './features/history/HistoryTab.jsx';
-import { ProgressTab } from './features/progress/ProgressTab.jsx';
-import { PlanTab } from './features/plan/PlanTab.jsx';
-import { MoreTab } from './features/more/MoreTab.jsx';
+import { WorkoutTab, ResumeBar } from './features/workout/WorkoutTab.jsx';
 
-const TAB_VIEWS = {
-  workout: WorkoutTab,
-  history: HistoryTab,
-  progress: ProgressTab,
-  plan: PlanTab,
-  more: MoreTab,
+// Tabs other than Log load on first visit.
+const LAZY_TABS = {
+  plan: lazy(() => import('./features/plan/PlanTab.jsx').then(m => ({ default: m.PlanTab }))),
+  progress: lazy(() => import('./features/progress/ProgressTab.jsx').then(m => ({ default: m.ProgressTab }))),
+  history: lazy(() => import('./features/history/HistoryTab.jsx').then(m => ({ default: m.HistoryTab }))),
 };
 
 function AppShell() {
-  const [tab, setTab] = useState('workout');
-  const { toastMsg } = useWorkoutStore();
-  const ActiveView = TAB_VIEWS[tab] || WorkoutTab;
+  const [tab, setTab] = useState('log');
+  const [minimized, setMinimized] = useState(false);
+  const { state, toastMsg } = useWorkoutStore();
+  const draft = state.draft;
+  const activeFull = !!draft && !minimized;
+  const LazyTab = LAZY_TABS[tab];
 
   return (
     <>
-      <main id="view">
-        <ActiveView />
+      <main id="view" className={draft && minimized ? 'has-resume' : ''}>
+        {tab === 'log' || !LazyTab ? (
+          <WorkoutTab minimized={minimized} onMinimize={() => setMinimized(true)} onResume={() => setMinimized(false)} />
+        ) : (
+          <Suspense fallback={null}>
+            {/* Mount points: plan (+ templates, screenshot-plan, notes-import), progress (+ body-metrics), history */}
+            <div data-mount={tab}><LazyTab /></div>
+          </Suspense>
+        )}
       </main>
-      <BottomNav tab={tab} onSelect={setTab} />
+      {draft && minimized && <ResumeBar onResume={() => { setMinimized(false); setTab('log'); }} />}
+      {!activeFull && <BottomNav tab={tab} onSelect={setTab} />}
       <Toast message={toastMsg} />
     </>
   );
