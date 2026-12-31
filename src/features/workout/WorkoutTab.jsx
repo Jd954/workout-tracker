@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { byDate, duration, exerciseBlocks, planFor } from '../../lib/logic.js';
+import { duration, newestFirst, exerciseBlocks, planFor } from '../../lib/logic.js';
 import { today, niceDay } from '../../lib/format.js';
 import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 import { TimerCard } from './TimerCard.jsx';
@@ -49,7 +49,7 @@ export function WorkoutTab({ minimized = false, onMinimize, onResume }) {
   const recentRepeats = useMemo(() => {
     const seen = new Set();
     const out = [];
-    for (const w of [...state.workouts].sort(byDate).reverse()) {
+    for (const w of newestFirst(state.workouts)) {
       const names = [...new Set(w.ex.map(e => e.name))];
       const key = [...names].sort().join('|');
       if (!names.length || seen.has(key)) continue;
