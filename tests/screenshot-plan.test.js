@@ -37,6 +37,12 @@ describe('parsePlan', () => {
     ]);
   });
 
+  it('keeps a short first word that is part of the exercise name', () => {
+    const names = ['Lat Pulldown', 'Pec Deck', 'Ab Wheel', 'Box Jump', 'Ez Bar Curl', 'One Arm Row', 'Leg Press'];
+    const p = parsePlan('DAY 1 PULL\n' + names.map(n => n + ' 3 x 10').join('\n'));
+    expect(p[0].exercises.map(e => e.name)).toEqual(names);
+  });
+
   it('explicit DAY numbers are kept', () => {
     expect(parsePlan('DAY 3 LEGS\nBack Squat 4 x 6-8')[0].day).toBe('Day 3');
   });

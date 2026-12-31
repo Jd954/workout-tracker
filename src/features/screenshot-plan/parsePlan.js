@@ -4,7 +4,7 @@ const SR = /(\d)\s*%?\s*[x×X*%]\s*(\d+(?:\s*[-–—]\s*\d+)?)(\s*\([^)]*\)?)?/
 const DAY = /\bD[A4]Y\s*([1-7])\b/i;
 const TITLE = /\b(PUSH|PULL|LEGS?|UPPER|LOWER|FULL BODY|CHEST|BACK|SHOULDERS|ARMS|CORE)\b\s*(\(([^)]*)\)?)?/i;
 const STOP = /KEY PRINCIPLES|^\W*TIP\b/i;
-const SHORT_WORDS = /^(leg|hip|abs|db|bb)$/i; // real short words that can start an exercise name
+const SHORT_WORDS = /^(leg|hip|abs?|db|bb|kb|ez|lat|pec|box|low|one|two|rdl)$/i; // real short words that can start an exercise name
 const titleCase = (s) => s.toLowerCase().replace(/(^|[\s\/-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
 
 function cleanName(s) {

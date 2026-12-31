@@ -41,6 +41,10 @@ function AppShell() {
       import('./features/backup/BackupView.jsx').catch(() => {});
       import('./features/plate-calculator/PlateCalculatorView.jsx').catch(() => {});
       import('./features/templates/TemplatesPanel.jsx').catch(() => {});
+      import('./features/workout/SupersetPickerSheet.jsx').catch(() => {});
+      import('./features/share-plan/SharePlanSheet.jsx').catch(() => {});
+      import('./features/notes-import/NotesImportScreen.jsx').catch(() => {});
+      import('./features/screenshot-plan/ScreenshotPlanScreen.jsx').catch(() => {});
     };
     const timer = setTimeout(() => {
       if (typeof requestIdleCallback === 'function') requestIdleCallback(prefetch);
