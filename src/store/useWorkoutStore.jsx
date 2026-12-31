@@ -289,8 +289,9 @@ export function WorkoutProvider({ children }) {
       for (const e of d.ex) {
         const k = kOf(e.name);
         const sets = e.sets
-          .map((_, j) => resolveSet(e, j, prev))
-          .filter(s => validSet(k, s));
+          .map((s, j) => [s, resolveSet(e, j, prev)])
+          .filter(([s, r]) => (s.done || s.r !== '' || s.m !== '' || s.d !== '') && validSet(k, r))
+          .map(([, r]) => r);
         if (sets.length) {
           ex.push({ name: e.name, ...(e.g && e.n ? { g: e.g, n: e.n } : {}), sets });
         } else {
