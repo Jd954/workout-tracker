@@ -31,6 +31,7 @@ function AppShell() {
   useEffect(() => {
     const prefetch = () => {
       import('./features/plan/PlanTab.jsx').catch(() => {});
+      import('./features/plan/PlanScreen.jsx').catch(() => {}); // PlanTab only wraps this
       import('./features/progress/ProgressTab.jsx').catch(() => {});
       import('./features/history/HistoryTab.jsx').catch(() => {});
       import('./features/settings/SettingsSheet.jsx').catch(() => {});

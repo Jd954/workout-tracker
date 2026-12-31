@@ -77,3 +77,21 @@ Measured back-to-back in the same session against baseline `790ec74` (5-run medi
 - Lazy-loaded `ExercisePickerSheet` and `SupersetPickerSheet` on demand, and disabled Vite's `modulepreload` polyfill for ES2020 browsers.
 - Avoided mounting `TemplatesSection` on the Log tab when no templates exist yet, eliminating 3 lazy chunk fetches during cold start.
 - Added deferred idle prefetch (3 s + `requestIdleCallback`) of lazy UI tabs/sheets so the service worker caches them for offline reloads without competing with cold start.
+
+## After PR #3: faster repeat opens (Dec 31, 2026)
+
+Compared with the PR #3 merge (`65dd28c`) using `checks/speed.mjs`, which sits next to the repo. 8 runs each (30 for typing), medians, builds taken in turns, headless Chrome at 390×844 with 4× CPU throttling. "Slow 4G" means every reply waits 150 ms and is sent at 1.6 Mbps, applied in the server so it also covers service worker requests. It leaves out connection setup. "A year" is 208 made-up workouts.
+
+| What | PR #3 | Now | Change |
+| --- | ---: | ---: | ---: |
+| Opening again later, slow 4G, a year of workouts | 354 ms | **195 ms** | **-44.9%** |
+| Opening again later, slow 4G, empty app | 340 ms | **190 ms** | **-44.1%** |
+| Typing one digit in a weight box, a year of workouts | 3.4 ms | **2.7 ms** | **-21%** (18-28% likely range) |
+| Startup work only, a year of workouts | 59.8 ms | 50.3 ms | -15.8% |
+| Tap Repeat on a recent workout, a year of workouts | 24.5 ms | 23.4 ms | -4.7% |
+| Startup work only, empty app | 43.4 ms | 43.3 ms | no change |
+| First ever open, slow 4G, empty app | 467 ms | 467 ms | no change |
+
+- `sw.js` serves `assets/` from the cache, because those names contain a content hash. The page itself is still network-first, so a release shows on the next open.
+- `byDate` uses plain comparison. `localeCompare` cost about 9 ms on startup (4× CPU) to load language data.
+- `newestFirst` sorts the workouts once per list. The store must keep replacing the `workouts` array and never edit it in place.

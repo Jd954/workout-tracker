@@ -59,7 +59,17 @@
     return null;
   }
 
-  const byDate = (a, b) => a.date.localeCompare(b.date) || (a.at || 0) - (b.at || 0);
+  // Dates are YYYY-MM-DD, so plain comparison sorts them. localeCompare loads the browser's language data on first use.
+  const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.at || 0) - (b.at || 0));
+
+  // Sorted once per list and reused, because every box asks for last time's numbers on every keystroke.
+  // Safe because the store replaces the workouts array on each change and never edits it in place.
+  const sortedLists = new WeakMap();
+  function newestFirst(workouts) {
+    let list = sortedLists.get(workouts);
+    if (!list) sortedLists.set(workouts, list = [...workouts].sort(byDate).reverse());
+    return list;
+  }
 
   // One point per day that the exercise was done.
   function series(workouts, name, id, unit) {
@@ -72,8 +82,8 @@
 
   // Most recent earlier sets for an exercise, as of `date`.
   function lastSets(workouts, name, date, skipId) {
-    const prior = workouts.filter(w => w.id !== skipId && w.date <= date).sort(byDate).reverse();
-    for (const w of prior) {
+    for (const w of newestFirst(workouts)) {
+      if (w.id === skipId || w.date > date) continue;
       const e = w.ex.find(x => x.name === name);
       if (e && e.sets.length) return { date: w.date, sets: e.sets };
     }
@@ -282,6 +292,6 @@
     return tag ? { ...base, g: tag.g, n: tag.n } : base;
   }
 
-export { EXERCISES, METRICS, num, convert, dayString, parseDay, addDays, weekStart, validSet, metric, byDate, series, lastSets, records, weekStreak, weeklyCounts, ticks, weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides, cleanGroupTag, exerciseBlocks, nextGroupLetter, normalizeGroups, groupExercises, ungroupExercises };
+export { EXERCISES, METRICS, num, convert, dayString, parseDay, addDays, weekStart, validSet, metric, byDate, newestFirst, series, lastSets, records, weekStreak, weeklyCounts, ticks, weekday, monthGrid, isPlanned, planFor, dayStatus, allSetsDone, duration, restText, cleanPlan, cleanOverrides, cleanGroupTag, exerciseBlocks, nextGroupLetter, normalizeGroups, groupExercises, ungroupExercises };
 export { matchExerciseName, parseNotes } from './notes-parser.js';
 export { cleanBackup } from './clean-backup.js';
