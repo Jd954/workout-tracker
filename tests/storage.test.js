@@ -121,3 +121,14 @@ describe('storage data continuity & migration', () => {
     expect(restored.plans[0].name).toBe('4-Day Split');
   });
 });
+
+describe('restoreBackup session notes', () => {
+  it('preserves session note on workouts during restoreBackup', () => {
+    const restored = restoreBackup({
+      app: 'workout-tracker',
+      unit: 'lb',
+      workouts: [{ id: 'w1', date: '2026-12-30', at: 1, note: 'Felt strong today', ex: [{ name: 'Bench Press', sets: [{ w: 135, r: 8, u: 'lb' }] }] }],
+    });
+    expect(restored.workouts[0].note).toBe('Felt strong today');
+  });
+});

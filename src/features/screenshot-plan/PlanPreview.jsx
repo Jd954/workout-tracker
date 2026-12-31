@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { emptyDays } from './planImport.js';
+import { emptyDays, suggestExerciseName } from './planImport.js';
+import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 
 export function PlanPreview({ days, onChange, images }) {
+  const { allExercises } = useWorkoutStore();
+  const knownNames = allExercises.map(x => x.name);
   const [showImage, setShowImage] = useState(false);
   const flagged = new Set(emptyDays(days));
   const count = days.reduce((n, d) => n + d.exercises.length, 0);
@@ -33,18 +36,29 @@ export function PlanPreview({ days, onChange, images }) {
               onClick={() => onChange(days.filter((_, j) => j !== i))}>✕</button>
           </div>
           {flagged.has(i) && <p className="bad small">This day has no exercises.</p>}
-          {d.exercises.map((e, k) => (
-            <div className="plan-ex" key={k}>
-              <input type="text" aria-label="Exercise name" value={e.name} maxLength={60}
-                onChange={ev => setEx(i, k, { name: ev.target.value })} />
-              <input inputMode="numeric" aria-label={e.name + ' sets'} value={e.sets}
-                onChange={ev => setEx(i, k, { sets: ev.target.value })} />
-              <input aria-label={e.name + ' reps'} value={e.reps}
-                onChange={ev => setEx(i, k, { reps: ev.target.value })} />
-              <button type="button" className="link bad" aria-label={'Remove ' + e.name}
-                onClick={() => setDay(i, { exercises: d.exercises.filter((_, j) => j !== k) })}>✕</button>
-            </div>
-          ))}
+          {d.exercises.map((e, k) => {
+            const suggestion = suggestExerciseName(e.name, knownNames);
+            return (
+              <div key={k}>
+                <div className="plan-ex">
+                  <input type="text" aria-label="Exercise name" value={e.name} maxLength={60}
+                    onChange={ev => setEx(i, k, { name: ev.target.value })} />
+                  <input inputMode="numeric" aria-label={e.name + ' sets'} value={e.sets}
+                    onChange={ev => setEx(i, k, { sets: ev.target.value })} />
+                  <input aria-label={e.name + ' reps'} value={e.reps}
+                    onChange={ev => setEx(i, k, { reps: ev.target.value })} />
+                  <button type="button" className="link bad" aria-label={'Remove ' + e.name}
+                    onClick={() => setDay(i, { exercises: d.exercises.filter((_, j) => j !== k) })}>✕</button>
+                </div>
+                {suggestion && (
+                  <button type="button" className="link small" style={{ marginBottom: 6 }}
+                    onClick={() => setEx(i, k, { name: suggestion })}>
+                    Did you mean "{suggestion}"?
+                  </button>
+                )}
+              </div>
+            );
+          })}
           <button type="button" className="btn" onClick={() => setDay(i, { exercises: [...d.exercises, { name: '', sets: 3, reps: '' }] })}>
             + Add exercise
           </button>

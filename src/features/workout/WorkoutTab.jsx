@@ -5,8 +5,8 @@ import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 import { TimerCard } from './TimerCard.jsx';
 import { ExerciseCard } from './ExerciseCard.jsx';
 import { SupersetCard } from './SupersetCard.jsx';
-import { ExercisePickerSheet } from './ExercisePickerSheet.jsx';
-import { SupersetPickerSheet } from './SupersetPickerSheet.jsx';
+const ExercisePickerSheet = lazy(() => import('./ExercisePickerSheet.jsx').then(m => ({ default: m.ExercisePickerSheet })));
+const SupersetPickerSheet = lazy(() => import('./SupersetPickerSheet.jsx').then(m => ({ default: m.SupersetPickerSheet })));
 import { RestBar } from './RestBar.jsx';
 import { SessionNote } from '../exercise-notes/ExerciseNoteBadge.jsx';
 import { TemplatesSection } from '../templates/TemplatesSection.jsx';
@@ -127,7 +127,7 @@ export function WorkoutTab({ minimized = false, onMinimize, onResume }) {
         </button>
 
         {/* Mount point: templates (slice 1) */}
-        <TemplatesSection />
+        {(state.templates || []).length > 0 && <TemplatesSection onOpenLog={onResume} />}
 
         {recentRepeats.length > 0 && (
           <>
@@ -208,14 +208,18 @@ export function WorkoutTab({ minimized = false, onMinimize, onResume }) {
 
       <RestBar draft={d} restAlert={state.restAlert} />
 
-      <ExercisePickerSheet open={pickOpen} onClose={() => setPickOpen(false)} onPick={addExerciseToDraft} />
-      <SupersetPickerSheet
-        open={ssSheet.open}
-        exercises={d.ex}
-        initialIndex={ssSheet.initialIndex}
-        onClose={() => setSsSheet({ open: false, initialIndex: null })}
-        onConfirm={groupDraftSupersets}
-      />
+      <Suspense fallback={null}>
+        {pickOpen && <ExercisePickerSheet open={pickOpen} onClose={() => setPickOpen(false)} onPick={addExerciseToDraft} />}
+        {ssSheet.open && (
+          <SupersetPickerSheet
+            open={ssSheet.open}
+            exercises={d.ex}
+            initialIndex={ssSheet.initialIndex}
+            onClose={() => setSsSheet({ open: false, initialIndex: null })}
+            onConfirm={groupDraftSupersets}
+          />
+        )}
+      </Suspense>
       {sheets}
     </div>
   );

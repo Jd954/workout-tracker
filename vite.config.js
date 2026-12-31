@@ -39,6 +39,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
+    modulePreload: { polyfill: false },
     cssCodeSplit: false,
     sourcemap: false,
   },

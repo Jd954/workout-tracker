@@ -16,8 +16,6 @@ import {
 import {
   loadState,
   saveState,
-  exportBackup,
-  restoreBackup,
   REST_OPTIONS,
 } from '../lib/storage.js';
 import { today } from '../lib/format.js';
@@ -83,7 +81,12 @@ export function WorkoutProvider({ children }) {
   const resolveSet = useCallback((ex, setIdx, st = state) => {
     const out = { u: st.unit };
     for (const f of ['w', 'r', 'm', 'd']) {
-      out[f] = ex.sets[setIdx][f] === '' ? getHint(ex, setIdx, f, st) : num(ex.sets[setIdx][f]);
+      if (ex.sets[setIdx][f] === '') {
+        const hint = getHint(ex, setIdx, f, st);
+        out[f] = typeof hint === 'string' ? num((hint.match(/\d+/) || [])[0]) : hint;
+      } else {
+        out[f] = num(ex.sets[setIdx][f]);
+      }
     }
     return out;
   }, [state, getHint]);
@@ -132,7 +135,10 @@ export function WorkoutProvider({ children }) {
       if (!p) return prev;
       const ex = p.ex.map(e => {
         const t = {};
-        for (const f of ['sets', 'w', 'r', 'm', 'd']) if (num(e[f])) t[f] = num(e[f]);
+        for (const f of ['sets', 'w', 'r', 'm', 'd']) {
+          if (f === 'r' && typeof e.r === 'string' && /^\d+-\d+$/.test(e.r.trim())) t.r = e.r.trim();
+          else if (num(e[f])) t[f] = num(e[f]);
+        }
         return makeDraftExercise(prev, e.name, num(e.sets) >= 1 ? Math.round(num(e.sets)) : null, t);
       });
       return {
@@ -463,8 +469,6 @@ export function WorkoutProvider({ children }) {
     deleteNamedPlan,
     importWorkouts,
     deleteWorkout,
-    exportBackupData,
-    restoreBackupData,
   }), [
     state, allExercises, kindOf, getHint, resolveSet, toast, toastMsg,
     startDraft, startPlan, startFromTemplate, updateDraftDate, startWorkoutTimer,
@@ -473,7 +477,7 @@ export function WorkoutProvider({ children }) {
     ungroupDraftSuperset, finishWorkout, discardDraft, addCustomExercise,
     setUnit, setRestAlert, saveTemplate, deleteTemplate, addBodyMetric,
     deleteBodyMetric, setExerciseNote, savePlanDay, saveOverride, saveNamedPlan,
-    deleteNamedPlan, importWorkouts, deleteWorkout, exportBackupData, restoreBackupData,
+    deleteNamedPlan, importWorkouts, deleteWorkout,
   ]);
 
   return <WorkoutContext.Provider value={value}>{children}</WorkoutContext.Provider>;

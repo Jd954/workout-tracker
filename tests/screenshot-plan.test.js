@@ -68,3 +68,22 @@ describe('saving an imported plan', () => {
     expect(emptyDays([{ day: 'Day 1', title: '', exercises: [] }, expected[0]])).toEqual([0]);
   });
 });
+
+import { suggestExerciseName } from '../src/features/screenshot-plan/planImport.js';
+import { EXERCISES, cleanPlan } from '../src/lib/logic.js';
+
+describe('integration fixes', () => {
+  it('keeps rep ranges like 6-8 in named plans and after cleanPlan reload', () => {
+    const named = daysToNamedPlan([{ day: 'Day 1', title: 'Push', exercises: [{ name: 'Bench Press', sets: 3, reps: '6-8' }] }], 'PPL', 'screenshot', 1);
+    expect(named.days[0].ex[0].r).toBe('6-8');
+    const reloaded = cleanPlan(named.days);
+    expect(reloaded[0].ex[0].r).toBe('6-8');
+  });
+
+  it('suggests close exercise names for OCR typos', () => {
+    const names = EXERCISES.map(e => e.name);
+    expect(suggestExerciseName('Deadiift', names)).toBe('Deadlift');
+    expect(suggestExerciseName('Legpress', names)).toBe('Leg Press');
+    expect(suggestExerciseName('Bench Press', names)).toBeNull();
+  });
+});

@@ -13,7 +13,7 @@ import './plan.css';
 const copyDay = day => ({ label: day ? day.label : '', ex: day ? day.ex.map(e => ({ ...e })) : [] });
 const isDate = key => String(key).length === 10;
 
-export function PlanScreen() {
+export function PlanScreen({ onOpenLog }) {
   const store = useWorkoutStore();
   const { state, kindOf, savePlanDay, saveOverride, saveNamedPlan, deleteNamedPlan, startPlan, toast } = store;
   const [seg, setSeg] = useState('templates');
@@ -92,7 +92,7 @@ export function PlanScreen() {
             <button type="button" className="btn" onClick={() => setImporting('screenshot')}>Upload screenshot(s)</button>
           </div>
           <button type="button" className="btn" onClick={() => setImporting('notes')}>Paste text</button>
-          <TemplatesSection />
+          <TemplatesSection onOpenLog={onOpenLog} />
           {(state.plans || []).length > 0 && (
             <>
               <p className="section">Saved plans</p>
@@ -166,7 +166,7 @@ export function PlanScreen() {
               </div>
             ))}
             {cal === t && isPlanned(resolved.day) && !state.draft && !logged.length && (
-              <button type="button" className="btn primary" onClick={() => { startPlan(cal); setCalDate(null); toast('Workout started. Open Workout to log it.'); }}>Start this workout</button>
+              <button type="button" className="btn primary" onClick={() => { startPlan(cal); setCalDate(null); onOpenLog?.(); }}>Start this workout</button>
             )}
             {resolved.skip ? (
               <>

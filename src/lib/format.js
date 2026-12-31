@@ -45,8 +45,11 @@ export function targetText(kind, t, unit) {
   if (!t) return '';
   const n = k => num(t[k]);
   if (kind === 'cardio') return [n('m') ? `${fmt(n('m'))} min` : '', n('d') ? `${fmt(n('d'))} mi` : ''].filter(Boolean).join(', ');
-  const sets = n('sets'), r = n('r'), w = n('w');
-  let out = sets && r ? `${fmt(sets)} × ${fmt(r)}` : sets ? `${fmt(sets)} sets` : r ? `${fmt(r)} reps` : '';
+  const sets = n('sets'), w = n('w');
+  const repRange = typeof t.r === 'string' && /^\d+-\d+$/.test(t.r.trim()) ? t.r.trim() : null;
+  const r = repRange ? null : n('r');
+  const rTxt = repRange || (r ? fmt(r) : '');
+  let out = sets && rTxt ? `${fmt(sets)} × ${rTxt}` : sets ? `${fmt(sets)} sets` : rTxt ? `${rTxt} reps` : '';
   if (w) out += `${out ? ' ' : ''}${kind === 'body' ? '+' : '@ '}${fmt(w)} ${unit}`;
   return out;
 }

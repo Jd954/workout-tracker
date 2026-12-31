@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { WorkoutProvider, useWorkoutStore } from './store/useWorkoutStore.jsx';
 import { BottomNav } from './components/BottomNav.jsx';
 import { Toast } from './components/Toast.jsx';
@@ -18,6 +18,25 @@ function AppShell() {
   const draft = state.draft;
   const activeFull = !!draft && !minimized;
   const LazyTab = LAZY_TABS[tab];
+  const openLog = () => { setMinimized(false); setTab('log'); };
+
+  // Prefetch lazy UI chunks after idle so the service worker caches them for offline use.
+  useEffect(() => {
+    const prefetch = () => {
+      import('./features/plan/PlanTab.jsx').catch(() => {});
+      import('./features/progress/ProgressTab.jsx').catch(() => {});
+      import('./features/history/HistoryTab.jsx').catch(() => {});
+      import('./features/settings/SettingsSheet.jsx').catch(() => {});
+      import('./features/backup/BackupView.jsx').catch(() => {});
+      import('./features/plate-calculator/PlateCalculatorView.jsx').catch(() => {});
+      import('./features/templates/TemplatesPanel.jsx').catch(() => {});
+    };
+    const timer = setTimeout(() => {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(prefetch);
+      else prefetch();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
 
   return (
     <>
@@ -27,7 +46,7 @@ function AppShell() {
         ) : (
           <Suspense fallback={null}>
             {/* Mount points: plan (+ templates, screenshot-plan, notes-import), progress (+ body-metrics), history */}
-            <div data-mount={tab}><LazyTab /></div>
+            <div data-mount={tab}><LazyTab onOpenLog={openLog} /></div>
           </Suspense>
         )}
       </main>

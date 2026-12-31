@@ -13,7 +13,7 @@ const fromWorkout = (w, name) => ({
   })),
 });
 
-export function TemplatesPanel() {
+export function TemplatesPanel({ onOpenLog }) {
   const { state, startFromTemplate, saveTemplate, deleteTemplate, toast } = useWorkoutStore();
   const templates = state.templates || [];
   const [menu, setMenu] = useState(null);
@@ -23,7 +23,8 @@ export function TemplatesPanel() {
   const start = t => {
     if (state.draft && !window.confirm('You have a workout in progress. Discard it and start this template?')) return;
     startFromTemplate(t);
-    toast('Started ' + t.name + '. Open Workout to log it.');
+    if (onOpenLog) onOpenLog();
+    else toast('Started ' + t.name + '.');
   };
 
   const saveEdit = () => {

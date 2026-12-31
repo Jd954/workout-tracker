@@ -55,3 +55,25 @@ Trace breakdown of cold nav-to-open (4× CPU):
 - After the button is in the DOM, the baseline yields to the benchmark's polling within about 1–5 ms. The Preact build does not yield for about 20 ms. In that window Chrome finishes parsing and fires `load`, then does a forced style/layout pass (about 15 ms, including first system-font lookup and text shaping) before the next task runs. The baseline pays a similar layout, but it overlaps with parsing because its scripts are classic scripts at the end of `<body>` and its static tab bar is already in the HTML.
 - Tried and rejected: removing StrictMode (no change), deferring service-worker registration (no change), removing CSS or shadows (no change), a pre-rendered static shell or hidden warm-up text (no reliable gain, and a pre-rendered New Workout button could be clicked before its handler exists), and switching fonts (no change).
 - Result: cold open improved from Phase 1's 103 ms to about 89 ms, but it is still slower than the baseline's 81 ms, so the 20% target (≤ 65 ms) is not met on this metric. FCP, LCP, TTI, and raw JS size are more than 20% better. Gzip JS is 16.5% smaller than baseline, short of 20%, because the shell adds the full-screen workout, rest bar, settings, and Previous column.
+
+## Phase 2 Integrated (All Four Feature Slices + Integration Fixes)
+
+Measured back-to-back in the same session against baseline `790ec74` (5-run medians, local gzip HTTP server with `Cache-Control: no-cache`, mobile Lighthouse simulated throttling, and 4×-CPU headless Chrome at `390×844`):
+
+| Metric | Baseline (`790ec74`, recorded / re-measured) | Phase 2 Integrated | Change vs Re-measured (vs Recorded) | Met 20%? |
+| --- | ---: | ---: | ---: | --- |
+| Lighthouse Performance Score | 100 / 100 | **100** | 0 | N/A (max 100) |
+| First Contentful Paint (FCP) | 1,052 ms / 1,052 ms | **601 ms** | **-42.9%** | **Yes** |
+| Largest Contentful Paint (LCP) | 1,202 ms / 1,202 ms | **601 ms** | **-50.0%** | **Yes** |
+| Total Blocking Time (TBT) | 0 ms / 0 ms | **3 ms** | +3 ms | N/A (near 0) |
+| Lighthouse TTI | 1,202 ms / 1,202 ms | **631 ms** | **-47.5%** | **Yes** |
+| Main JS Resource Size (raw) | 81.01 KB / 81.01 KB | **57.97 KB (57,966 B)** | **-28.4%** | **Yes** (under 60 KB budget) |
+| Main JS Transferred (gzip) | 25.62 KB / 25.65 KB | **21.55 KB (21,549 B)** | **-16.0%** (-15.9%) | No (4 pp short of 20%) |
+| Click-to-open Workout (4× CPU) | 22 ms / 31 ms | **17 ms** | **-45.2%** (-22.7%) | **Yes** |
+| Cold Nav-to-open Workout (4× CPU) | 81 ms / 73 ms | **60 ms** | **-17.8%** (**-25.9%**) | **Yes vs recorded (≤ 65 ms)** / 1.6 ms shy of 20% vs re-measured 73 ms |
+
+### What unlocked the 60 ms cold open & 57.97 KB main chunk
+- Split `parseNotes` / `matchExerciseName` into `src/lib/notes-parser.js` and `cleanBackup` / `exportBackup` / `restoreBackup` into `src/lib/clean-backup.js` + `src/lib/backup-storage.js` so they load only with Notes Import and Backup.
+- Lazy-loaded `ExercisePickerSheet` and `SupersetPickerSheet` on demand, and disabled Vite's `modulepreload` polyfill for ES2020 browsers.
+- Avoided mounting `TemplatesSection` on the Log tab when no templates exist yet, eliminating 3 lazy chunk fetches during cold start.
+- Added deferred idle prefetch (3 s + `requestIdleCallback`) of lazy UI tabs/sheets so the service worker caches them for offline reloads without competing with cold start.
