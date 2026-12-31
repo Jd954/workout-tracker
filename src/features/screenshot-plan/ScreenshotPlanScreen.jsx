@@ -40,7 +40,7 @@ export function ScreenshotPlanScreen({ onBack }) {
     if (emptyDays(days).length) return toast('Remove or fill days with no exercises');
     if (!days.some(d => d.exercises.some(e => e.name.trim()))) return toast('Add at least one exercise');
     const now = Date.now();
-    if (kind !== 'plan') daysToTemplates(days, now).forEach(saveTemplate);
+    if (kind !== 'plan') daysToTemplates(days, now).reverse().forEach(saveTemplate); // each one goes on top, so start with the last day
     if (kind !== 'templates') saveNamedPlan(daysToNamedPlan(days, planName, 'screenshot', now));
     toast(kind === 'templates' ? 'Saved as templates' : kind === 'plan' ? 'Saved as a plan' : 'Saved plan and templates');
     setDays(null);

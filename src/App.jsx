@@ -3,6 +3,7 @@ import { WorkoutProvider, useWorkoutStore } from './store/useWorkoutStore.jsx';
 import { BottomNav } from './components/BottomNav.jsx';
 import { Toast } from './components/Toast.jsx';
 import { WorkoutTab, ResumeBar } from './features/workout/WorkoutTab.jsx';
+import { WorkoutAlerts } from './features/workout/WorkoutAlerts.jsx';
 
 // Tabs other than Log load on first visit.
 // Shared plans need the network anyway, so if this file can't load (no signal), leave it out instead of breaking the whole app.
@@ -68,6 +69,7 @@ function AppShell() {
       </main>
       {draft && minimized && <ResumeBar onResume={() => { setMinimized(false); setTab('log'); }} />}
       {!activeFull && <BottomNav tab={tab} onSelect={setTab} />}
+      <WorkoutAlerts />
       <Toast message={toastMsg} />
     </>
   );
