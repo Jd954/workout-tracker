@@ -7,6 +7,7 @@ import { ExerciseCard } from './ExerciseCard.jsx';
 import { SupersetCard } from './SupersetCard.jsx';
 import { ExercisePickerSheet } from './ExercisePickerSheet.jsx';
 import { SupersetPickerSheet } from './SupersetPickerSheet.jsx';
+import { SessionNote } from '../exercise-notes/ExerciseNoteBadge.jsx';
 import { TemplatesSection } from '../templates/TemplatesSection.jsx';
 
 export function WorkoutTab() {
@@ -129,6 +130,7 @@ export function WorkoutTab() {
       >
         Add superset
       </button>
+      <SessionNote />
       {d.ex.length > 0 && (
         <button type="button" className="btn primary" onClick={finishWorkout}>
           {d.id ? 'Save changes' : 'Finish workout'}

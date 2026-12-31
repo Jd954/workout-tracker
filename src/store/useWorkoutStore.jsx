@@ -305,6 +305,7 @@ export function WorkoutProvider({ children }) {
         at: d.at || Date.now(),
         ...(dur ? { dur } : {}),
         ...(d.label ? { label: d.label } : {}),
+        ...(typeof d.note === 'string' && d.note.trim() ? { note: d.note.trim() } : {}),
         ex: normalizeGroups(ex),
       };
       const workouts = d.id
@@ -425,6 +426,7 @@ export function WorkoutProvider({ children }) {
 
   const value = useMemo(() => ({
     state,
+    updateState,
     allExercises,
     kindOf,
     getHint,
