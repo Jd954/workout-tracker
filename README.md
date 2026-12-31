@@ -28,3 +28,8 @@ npm run deploy
 `npm run deploy` builds the app and pushes `dist`, including `.nojekyll`, to `gh-pages`. Merging to `main` does not publish automatically.
 
 To deploy automatically later, copy `docs/deploy-workflow.yml.txt` to `.github/workflows/deploy.yml` using a GitHub login with the `workflow` permission, then set GitHub Pages to deploy from GitHub Actions.
+
+## Update a shared plan
+
+Edit or replace public/plans/jon-5-day.json, and bump its version number.
+Merge that change to main, then run npm run deploy.

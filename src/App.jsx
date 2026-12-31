@@ -5,6 +5,8 @@ import { Toast } from './components/Toast.jsx';
 import { WorkoutTab, ResumeBar } from './features/workout/WorkoutTab.jsx';
 
 // Tabs other than Log load on first visit.
+const SharedPlanHost = lazy(() => import('./features/share-plan/SharedPlanHost.jsx').then(m => ({ default: m.SharedPlanHost })));
+
 const LAZY_TABS = {
   plan: lazy(() => import('./features/plan/PlanTab.jsx').then(m => ({ default: m.PlanTab }))),
   progress: lazy(() => import('./features/progress/ProgressTab.jsx').then(m => ({ default: m.ProgressTab }))),
@@ -13,6 +15,11 @@ const LAZY_TABS = {
 
 function AppShell() {
   const [tab, setTab] = useState('log');
+  const [shareReady, setShareReady] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setShareReady(true), 1200);
+    return () => clearTimeout(id);
+  }, []);
   const [minimized, setMinimized] = useState(false);
   const { state, toastMsg } = useWorkoutStore();
   const draft = state.draft;
@@ -40,6 +47,7 @@ function AppShell() {
 
   return (
     <>
+      {shareReady && <Suspense fallback={null}><SharedPlanHost /></Suspense>}
       <main id="view" className={draft && minimized ? 'has-resume' : ''}>
         {tab === 'log' || !LazyTab ? (
           <WorkoutTab minimized={minimized} onMinimize={() => setMinimized(true)} onResume={() => setMinimized(false)} />
