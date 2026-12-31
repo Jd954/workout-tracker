@@ -47,6 +47,10 @@ button { border: 0; background: none; padding: 0; cursor: pointer; touch-action:
 .tick.done { background: var(--good-bg); color: var(--good); font-weight: 700; }
 input[type=date], input[type=search], input[type=text], select { height: 44px; border: 0; border-radius: 10px; background: var(--field); padding: 0 12px; }
 .wide { width: 100%; margin-bottom: 12px; }
+textarea.notes { width: 100%; min-height: 220px; border: 0; border-radius: 14px; background: var(--field); padding: 12px; margin-bottom: 12px; resize: vertical; }
+.unread { color: var(--bad); font-size: 14px; margin-top: 6px; }
+.preview-ex { margin-top: 12px; }
+.preview-ex label { display: block; margin-bottom: 6px; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
 .tiles .card { margin: 0; padding: 14px 12px; }

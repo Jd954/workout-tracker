@@ -126,6 +126,31 @@ test('backup keeps superset tags and drops bad ones', () => {
   const old = L.cleanBackup({ app: 'workout-tracker', workouts: [wo('b', '2026-12-02', 'Squat', s(200, 5))] });
   assert.equal(old.workouts[0].ex[0].g, undefined);
 });
+test('notes import: common lines, set lists, and supersets', () => {
+  const a = L.parseNotes('Bench press 3x10 135\nSquat 5 sets of 5 @ 225\nPull-up 3x8', L.EXERCISES, 'lb');
+  assert.equal(a.unread.length, 0);
+  assert.equal(a.ex[0].name, 'Bench Press'); assert.equal(a.ex[0].sets.length, 3);
+  assert.equal(a.ex[0].sets[0].w, 135); assert.equal(a.ex[0].sets[0].r, 10);
+  assert.equal(a.ex[1].name, 'Squat'); assert.equal(a.ex[1].sets.length, 5); assert.equal(a.ex[1].sets[0].w, 225);
+  assert.equal(a.ex[2].name, 'Pull-up'); assert.equal(a.ex[2].sets[0].r, 8); assert.equal(a.ex[2].sets[0].w, null);
+
+  const b = L.parseNotes('Push day\nBench 135x10\n135x8\n135x8', L.EXERCISES, 'lb');
+  assert.equal(b.label, 'Push day');
+  assert.equal(b.ex[0].sets.length, 3);
+  assert.deepEqual(b.ex[0].sets.map(s => [s.w, s.r]), [[135, 10], [135, 8], [135, 8]]);
+
+  const c = L.parseNotes('SS: Bench Press / Barbell Row\nA1 Bench Press 3x10 135\nA2 Barbell Row 3x10 95', L.EXERCISES, 'lb');
+  assert.equal(c.ex.length, 2); assert.equal(c.ex[0].g, 'A'); assert.equal(c.ex[1].sets[0].w, 95);
+  const d = L.parseNotes('A1 Bench Press 3 x 10 135\nA2 Barbell Row 3x10 95', L.EXERCISES, 'lb');
+  assert.equal(d.ex[0].g, 'A'); assert.equal(d.ex[1].n, 2);
+  assert.equal(L.exerciseBlocks(d.ex)[0].type, 'ss');
+
+  const e = L.parseNotes('Superset\nBicep Curl 3x12 30\nTricep Pushdown 3x12 40', L.EXERCISES, 'lb');
+  assert.equal(e.ex[0].g, 'A'); assert.equal(e.ex[1].g, 'A');
+
+  const f = L.parseNotes('Bench press 3x10 135\nthis is not a lift', L.EXERCISES, 'lb');
+  assert.equal(f.ex.length, 1); assert.equal(f.unread[0].text, 'this is not a lift');
+});
 test('rest clock: counts up without a target, down with one, then shows time over', () => {
   assert.deepEqual(L.restText(42, 0), { text: 'Resting 0:42', over: false });
   assert.deepEqual(L.restText(30, 90), { text: 'Rest 1:00 left', over: false });

@@ -13,7 +13,8 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 const state = { unit: 'lb', custom: [], workouts: [], plan: L.cleanPlan(null), overrides: {}, draft: null, lastBackup: null,
   planChanged: false, restAlert: 90 };
 const REST_OPTIONS = [0, 60, 90, 120, 180]; // seconds; 0 = no alert
-const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null };
+const ui = { tab: 'log', exercise: null, metric: null, range: '90', query: '', month: today().slice(0, 7), pickFor: null,
+  importing: false, importText: '', importPreview: null };
 let loadFailed = false;
 // One-shot animations, applied by the next render() and then cleared.
 const fx = { enter: false, pop: null, celebrate: false, newEx: false, month: 0 };
@@ -124,6 +125,8 @@ function resolveSet(ex, i) {
 }
 
 function logView() {
+  if (ui.importPreview) return importPreviewView();
+  if (ui.importText !== null && ui.importing) return importPasteView();
   if (!state.draft) return startView();
   const d = state.draft;
   return `
@@ -243,11 +246,94 @@ function startView() {
       <p class="muted">${tp.ex.length ? tp.ex.map(e => esc(e.name)).join(', ') : 'Choose your exercises at the gym'}</p>
       <button class="btn primary" data-act="plan-start" data-date="${today()}" style="margin-top:12px">Set up ${esc(tp.label || "today's workout")}</button></section>` : ''}
     <button class="btn${planned ? '' : ' primary'}" data-act="start">New workout</button>
+    <button class="btn" data-act="notes">Import from Notes</button>
     ${repeats.length ? `<h2 class="section">Repeat a workout</h2>
       ${repeats.map(({ w, names }) => `<button class="card item" data-act="repeat" data-id="${esc(w.id)}">
         <span><b>${names.map(esc).join(', ')}</b><span class="muted">Last done ${niceDay(w.date)}</span></span><span class="link row">Start</span></button>`).join('')}`
       : `<p class="muted" style="margin-top:16px">Add an exercise, type your weight and reps, and tap ✓. Next time your last numbers are already filled in.</p>`}
     ${stale ? backupCard() : ''}`;
+}
+
+function importPasteView() {
+  return `<div class="row head"><h1>Import from Notes</h1><button class="link" data-act="notes-cancel">Cancel</button></div>
+    <p class="muted" style="margin-bottom:10px">Paste a workout from Apple Notes. You can edit it before anything is saved.</p>
+    <textarea id="notes" class="notes" placeholder="Bench press 3x10 135&#10;Squat 5 sets of 5 @ 225">${esc(ui.importText)}</textarea>
+    <button class="btn primary" data-act="notes-preview">Preview</button>
+    <button class="btn" data-act="notes-file">Choose a text file</button>`;
+}
+
+function previewSetValue(s, field) {
+  const v = s[field];
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function importPreviewView() {
+  const p = ui.importPreview;
+  const cards = L.exerciseBlocks(p.ex).map(b => {
+    if (b.type !== 'ss') return previewExCard(b.items[0].ex, b.items[0].i);
+    return `<section class="card ex ss"><h2>Superset ${esc(b.g)}</h2>
+      ${b.items.map(it => previewExCard(it.ex, it.i, `${b.g}${it.ex.n}`)).join('')}</section>`;
+  }).join('');
+  return `<div class="row head"><h1>Preview</h1><button class="link" data-act="notes-back">Back</button></div>
+    <input type="text" id="import-label" class="wide" maxlength="40" value="${esc(p.label)}" placeholder="Workout name, optional" aria-label="Workout name">
+    <input type="date" id="import-date" class="wide" value="${p.date}" max="${today()}" aria-label="Workout date">
+    ${p.ex.length ? cards : '<div class="card"><p>No exercises were found. Go back and edit the note.</p></div>'}
+    ${p.unread.length ? `<section class="card"><h2>Could not read</h2>
+      <p class="muted" style="margin:6px 0 8px">These lines were left out. Fix them in the note, or save the rest.</p>
+      ${p.unread.map(u => `<p class="unread">Line ${u.line}: ${esc(u.text)}</p>`).join('')}</section>` : ''}
+    <button class="btn primary" data-act="notes-save">Save to History</button>
+    <button class="btn" data-act="notes-log">Log this now</button>`;
+}
+
+function previewExCard(ex, i, tag) {
+  const kind = kindOf(ex.name), fields = fieldsFor(kind);
+  return `<div class="preview-ex">
+    <label class="muted">${tag ? esc(tag) + ' ' : ''}Exercise</label>
+    <input type="text" class="wide" data-iname="${i}" maxlength="60" value="${esc(ex.name)}" aria-label="Exercise name">
+    <div class="sets">
+      <span class="h">Set</span><span class="h">${fields[0][1]}</span><span class="h">${fields[1][1]}</span><span class="h"></span>
+      ${ex.sets.map((s, j) => `<span class="n">${j + 1}</span>
+        ${fields.map(([f]) => `<input inputmode="${f === 'r' ? 'numeric' : 'decimal'}" data-pi="${i}" data-pj="${j}" data-pfld="${f}"
+          value="${esc(previewSetValue(s, f))}" aria-label="Set ${j + 1}">`).join('')}
+        <span></span>`).join('')}
+    </div>
+  </div>`;
+}
+
+function parsedPreview(text) {
+  const parsed = L.parseNotes(text, allExercises(), state.unit);
+  return {
+    label: parsed.label, date: today(), unread: parsed.unread,
+    ex: parsed.ex.map(e => ({
+      name: e.name, ...(e.g ? { g: e.g, n: e.n } : {}),
+      sets: (e.sets.length ? e.sets : [{ w: '', r: '', m: '', d: '', u: state.unit }]).map(s => ({
+        w: previewSetValue(s, 'w'), r: previewSetValue(s, 'r'), m: previewSetValue(s, 'm'), d: previewSetValue(s, 'd'),
+        u: s.u || state.unit,
+      })),
+    })),
+  };
+}
+
+function previewExercises() {
+  return L.normalizeGroups(ui.importPreview.ex.map(e => ({
+    name: e.name.trim().slice(0, 60),
+    ...(L.cleanGroupTag(e) || {}),
+    sets: e.sets.map(s => ({ w: L.num(s.w), r: L.num(s.r), m: L.num(s.m), d: L.num(s.d), u: s.u || state.unit }))
+      .filter(s => L.validSet(kindOf(e.name), s)),
+  })).filter(e => e.name && e.sets.length));
+}
+
+function rememberNames(ex) {
+  const known = new Set(allExercises().map(e => e.name));
+  for (const e of ex) if (!known.has(e.name)) {
+    state.custom.push({ name: e.name, kind: e.sets.every(s => s.w === null) ? 'body' : 'weight' });
+    known.add(e.name);
+  }
+}
+
+function confirmUnread() {
+  const n = ui.importPreview.unread.length;
+  return !n || confirm(`${n} line${n > 1 ? 's' : ''} could not be read and will be left out. Save the rest?`);
 }
 
 function finish() {
@@ -688,7 +774,67 @@ const savedDay = date => { state.planChanged = true; save(); if (ui.tab === 'pla
 // Remember when an empty routine day first gets a plan, so earlier weeks don't show as missed.
 const markSince = key => { if (!isDate(key) && !L.isPlanned(state.plan[key])) state.plan[key].since = today(); };
 const actions = {
-  tab: d => { if (ui.tab !== d.tab) fx.enter = true; ui.tab = d.tab; render(); scrollTo(0, 0); },
+  tab: d => { if (ui.tab !== d.tab) fx.enter = true; ui.tab = d.tab; ui.importing = false; ui.importPreview = null; render(); scrollTo(0, 0); },
+  notes: () => {
+    if (state.draft && !confirm('You have a workout in progress. Importing will leave it open until you finish or discard it. Continue?')) return;
+    ui.importing = true; ui.importPreview = null; ui.importText = ui.importText || '';
+    render(); scrollTo(0, 0);
+  },
+  'notes-cancel': () => { ui.importing = false; ui.importPreview = null; render(); },
+  'notes-preview': () => {
+    const text = ($('#notes') && $('#notes').value) || ui.importText;
+    ui.importText = text;
+    if (!text.trim()) return toast('Paste a workout first');
+    ui.importPreview = parsedPreview(text);
+    render(); scrollTo(0, 0);
+  },
+  'notes-back': () => { ui.importPreview = null; ui.importing = true; render(); },
+  'notes-file': () => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.txt,text/plain' });
+    input.onchange = async () => {
+      try {
+        ui.importText = await input.files[0].text();
+        ui.importPreview = parsedPreview(ui.importText);
+        render(); scrollTo(0, 0);
+      } catch (e) { toast('Could not read that file'); }
+    };
+    input.click();
+  },
+  'notes-save': () => {
+    const p = ui.importPreview;
+    if (!confirmUnread()) return;
+    const ex = previewExercises();
+    if (!ex.length) return toast('Add at least one set before saving');
+    if (state.draft && !confirm('You have a workout in progress. Save this import to History and keep logging?')) return;
+    rememberNames(ex);
+    const workout = { id: `${Date.now()}`, date: p.date, at: Date.now(), ...(p.label ? { label: p.label.slice(0, 40) } : {}), ex };
+    const before = state.workouts;
+    state.workouts = state.workouts.concat(workout);
+    if (!save()) { state.workouts = before; return; }
+    ui.importing = false; ui.importPreview = null; ui.importText = '';
+    ui.tab = 'history'; fx.enter = true; render(); scrollTo(0, 0);
+    toast('Workout saved');
+  },
+  'notes-log': () => {
+    const p = ui.importPreview;
+    if (!confirmUnread()) return;
+    if (state.draft && !confirm('You have a workout in progress. Discard it and log this one?')) return;
+    const ex = previewExercises();
+    if (!ex.length && !p.ex.length) return toast('Add at least one exercise first');
+    rememberNames(p.ex.filter(e => e.name.trim()));
+    startDraft([], p.label);
+    state.draft.date = p.date;
+    state.draft.ex = p.ex.filter(e => e.name.trim()).map(e => ({
+      name: e.name.trim().slice(0, 60),
+      ...(L.cleanGroupTag(e) || {}),
+      sets: (e.sets.length ? e.sets : [blankSet()]).map(s => ({
+        w: previewSetValue(s, 'w'), r: previewSetValue(s, 'r'), m: previewSetValue(s, 'm'), d: previewSetValue(s, 'd'), done: false,
+      })),
+    }));
+    state.draft.ex = L.normalizeGroups(state.draft.ex);
+    ui.importing = false; ui.importPreview = null; ui.importText = '';
+    changed(); scrollTo(0, 0);
+  },
   start: () => { startDraft(); fx.enter = true; changed(); pickSheet(); },
   'rest-cycle': () => {
     state.restAlert = REST_OPTIONS[(REST_OPTIONS.indexOf(state.restAlert) + 1) % REST_OPTIONS.length];
@@ -813,7 +959,11 @@ document.addEventListener('click', e => {
   if (b) actions[b.dataset.act](b.dataset);
 });
 document.addEventListener('input', e => {
-  const { i, j, f, key, k, pf } = e.target.dataset;
+  const { i, j, f, key, k, pf, pi, pj, pfld, iname } = e.target.dataset;
+  if (e.target.id === 'notes') { ui.importText = e.target.value; return; }
+  if (e.target.id === 'import-label' && ui.importPreview) { ui.importPreview.label = e.target.value; return; }
+  if (iname !== undefined && ui.importPreview) { ui.importPreview.ex[iname].name = e.target.value; return; }
+  if (pfld && ui.importPreview) { ui.importPreview.ex[pi].sets[pj][pfld] = e.target.value; return; }
   if (e.target.id === 'plan-label') { markSince(key); planDay(key).label = e.target.value; state.planChanged = true; return save(); }
   if (pf) { planDay(key).ex[k][pf] = e.target.value; state.planChanged = true; return save(); }
   if (!f) return;
@@ -826,6 +976,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'exercise') { ui.exercise = e.target.value; render(); }
   if (e.target.id === 'date') { if (e.target.value && e.target.value <= today()) state.draft.date = e.target.value; changed(); }
+  if (e.target.id === 'import-date' && ui.importPreview && e.target.value && e.target.value <= today()) ui.importPreview.date = e.target.value;
 });
 addEventListener('resize', drawCharts);
 let swipeX = null;
