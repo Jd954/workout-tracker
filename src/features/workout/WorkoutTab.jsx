@@ -8,6 +8,7 @@ import { SupersetCard } from './SupersetCard.jsx';
 import { ExercisePickerSheet } from './ExercisePickerSheet.jsx';
 import { SupersetPickerSheet } from './SupersetPickerSheet.jsx';
 import { RestBar } from './RestBar.jsx';
+import { SessionNote } from '../exercise-notes/ExerciseNoteBadge.jsx';
 import { TemplatesSection } from '../templates/TemplatesSection.jsx';
 
 // Settings and plates load only when opened, keeping the first screen small.
@@ -190,6 +191,7 @@ export function WorkoutTab({ minimized = false, onMinimize, onResume }) {
           <button type="button" className="btn" onClick={() => setPickOpen(true)}>+ Add exercise</button>
           <button type="button" className="btn" onClick={() => setSsSheet({ open: true, initialIndex: null })}>Add superset</button>
         </div>
+        <SessionNote />
         {d.ex.length > 0 && (
           <button type="button" className="btn primary" onClick={finishWorkout}>
             {d.id ? 'Save changes' : 'Finish workout'}

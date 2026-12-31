@@ -1,0 +1,4 @@
+.note-edit{margin:4px 0 8px}
+.note-edit textarea,.h-field textarea{display:block;width:100%;min-height:80px;padding:10px 12px;border:0;border-radius:10px;background:var(--field);resize:vertical;font-size:16px}
+.note-line{display:flex;align-items:center;width:100%;min-height:44px;min-width:44px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2);font-size:14px}
+.note-empty{color:var(--accent);font-weight:600}
