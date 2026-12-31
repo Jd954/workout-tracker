@@ -5,7 +5,10 @@ import { Toast } from './components/Toast.jsx';
 import { WorkoutTab, ResumeBar } from './features/workout/WorkoutTab.jsx';
 
 // Tabs other than Log load on first visit.
-const SharedPlanHost = lazy(() => import('./features/share-plan/SharedPlanHost.jsx').then(m => ({ default: m.SharedPlanHost })));
+// Shared plans need the network anyway, so if this file can't load (no signal), leave it out instead of breaking the whole app.
+const SharedPlanHost = lazy(() => import('./features/share-plan/SharedPlanHost.jsx')
+  .then(m => ({ default: m.SharedPlanHost }))
+  .catch(() => ({ default: () => null })));
 
 const LAZY_TABS = {
   plan: lazy(() => import('./features/plan/PlanTab.jsx').then(m => ({ default: m.PlanTab }))),

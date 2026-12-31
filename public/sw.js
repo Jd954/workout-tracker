@@ -17,11 +17,20 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k.startsWith('workout-tracker-') && k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    for (const k of await caches.keys()) {
+      if (!k.startsWith('workout-tracker-') || k === CACHE) continue;
+      // During an update the page has already loaded some of its new files through the old worker. Keep those for offline use.
+      const old = await caches.open(k);
+      for (const req of await old.keys()) {
+        if (!new URL(req.url).pathname.startsWith(ASSETS) || await c.match(req)) continue;
+        await c.put(req, await old.match(req)).catch(() => {});
+      }
+      await caches.delete(k);
+    }
+    await self.clients.claim();
+  })());
 });
 
 const fromCache = req => caches.open(CACHE).then(c => c.match(req, { ignoreSearch: true }));
