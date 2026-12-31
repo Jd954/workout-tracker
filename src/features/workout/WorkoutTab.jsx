@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { duration, newestFirst, exerciseBlocks, planFor } from '../../lib/logic.js';
 import { today, niceDay } from '../../lib/format.js';
+import { useClock } from '../../lib/useClock.js';
 import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 import { TimerCard } from './TimerCard.jsx';
 import { ExerciseCard } from './ExerciseCard.jsx';
@@ -8,6 +9,7 @@ import { SupersetCard } from './SupersetCard.jsx';
 const ExercisePickerSheet = lazy(() => import('./ExercisePickerSheet.jsx').then(m => ({ default: m.ExercisePickerSheet })));
 const SupersetPickerSheet = lazy(() => import('./SupersetPickerSheet.jsx').then(m => ({ default: m.SupersetPickerSheet })));
 import { RestBar } from './RestBar.jsx';
+import { isRunning } from './restAlert.js';
 import { SessionNote } from '../exercise-notes/ExerciseNoteBadge.jsx';
 import { TemplatesSection } from '../templates/TemplatesSection.jsx';
 
@@ -34,15 +36,9 @@ export function WorkoutTab({ minimized = false, onMinimize, onResume }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [plate, setPlate] = useState(null); // { exIndex, setIdx, value } or { standalone: true }
   const [plateSettings, setPlateSettings] = useState(null);
-  const [now, setNow] = useState(() => Date.now());
 
   const d = state.draft;
-  const running = !!(d && !d.id && d.started && !d.ended);
-  useEffect(() => {
-    if (!running || minimized) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [running, minimized]);
+  const now = useClock(d?.started, isRunning(d) && !minimized);
 
   const todayPlan = useMemo(() => planFor(today(), state.plan, state.overrides).day, [state.plan, state.overrides]);
 

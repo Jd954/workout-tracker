@@ -1,16 +1,10 @@
-import { useEffect, useState } from 'react';
 import { duration } from '../../lib/logic.js';
+import { useClock } from '../../lib/useClock.js';
 import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 
 export function TimerCard({ draft }) {
   const { startWorkoutTimer } = useWorkoutStore();
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!draft?.started || draft.ended) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [draft?.started, draft?.ended]);
+  const now = useClock(draft?.started, !!draft?.started && !draft.ended);
 
   if (!draft || draft.id) return null;
 

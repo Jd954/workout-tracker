@@ -43,7 +43,7 @@ export function NotesImportScreen({ onBack }) {
     if (!days) return;
     if (emptyDays(days).length) return toast('Remove or fill days with no exercises');
     const now = Date.now();
-    if (kind !== 'plan') daysToTemplates(days, now).forEach(saveTemplate);
+    if (kind !== 'plan') daysToTemplates(days, now).reverse().forEach(saveTemplate); // each one goes on top, so start with the last day
     if (kind !== 'templates') saveNamedPlan(daysToNamedPlan(days, planName, 'notes', now));
     toast(kind === 'templates' ? 'Saved as templates' : 'Saved plan');
     setMode(null); setDays(null); setText('');

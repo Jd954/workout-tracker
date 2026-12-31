@@ -19,6 +19,7 @@ import {
   REST_OPTIONS,
 } from '../lib/storage.js';
 import { today } from '../lib/format.js';
+import { adjustRest, quietUntilNow } from '../features/workout/restAlert.js';
 
 const WorkoutContext = createContext(null);
 
@@ -100,7 +101,7 @@ export function WorkoutProvider({ children }) {
       notify?.(`All sets done. Workout time ${duration((ended - draft.started) / 1000)}`);
       return { ...draft, ended };
     }
-    if (!done && draft.ended) return { ...draft, ended: null };
+    if (!done && draft.ended) return quietUntilNow({ ...draft, ended: null });
     return draft;
   };
 
@@ -257,12 +258,22 @@ export function WorkoutProvider({ children }) {
       const ex = prev.draft.ex.map((e, i) =>
         i === exIdx ? { ...e, sets: e.sets.map((s, j) => j === setIdx ? nextSet : s) } : e
       );
-      const rest = nextDone ? Date.now() : prev.draft.rest;
-      const started = nextDone && !prev.draft.started && !prev.draft.id ? Date.now() : prev.draft.started;
-      const draft = syncDraftTimer({ ...prev.draft, ex, rest, started }, toast);
+      // Ticking starts a rest. Unticking that same set takes it back.
+      const now = Date.now();
+      if (nextDone) nextSet.tickedAt = now;
+      const rest = nextDone ? { rest: now, restAdd: 0, restSkip: false } : curSet.tickedAt === prev.draft.rest ? { rest: null } : {};
+      const started = nextDone && !prev.draft.started && !prev.draft.id ? now : prev.draft.started;
+      const draft = syncDraftTimer({ ...prev.draft, ...rest, ex, started }, toast);
       return { ...prev, draft };
     });
   }, [updateState, resolveSet, toast]);
+
+  const changeDraft = useCallback(change => {
+    updateState(prev => (prev.draft ? { ...prev, draft: change(prev.draft, prev) } : prev));
+  }, [updateState]);
+  const changeRest = useCallback(sec => changeDraft((d, s) => adjustRest(d, s.restAlert, sec)), [changeDraft]);
+  const skipRest = useCallback(() => changeDraft(d => ({ ...d, restSkip: true })), [changeDraft]);
+  const restAlerted = useCallback(due => changeDraft(d => ({ ...d, restAlerted: due })), [changeDraft]);
 
   const groupDraftSupersets = useCallback(indexes => {
     updateState(prev => {
@@ -283,6 +294,7 @@ export function WorkoutProvider({ children }) {
     updateState(prev => {
       const d = prev.draft;
       if (!d) return prev;
+      const end = d.ended || Date.now(); // before the question below, which can stay open for a while
       const kOf = name => ([...EXERCISES, ...prev.custom].find(e => e.name === name) || { kind: 'weight' }).kind;
       const ex = [];
       let skipped = 0;
@@ -305,7 +317,7 @@ export function WorkoutProvider({ children }) {
       if (skipped && typeof window !== 'undefined' && !window.confirm(`${skipped} exercise${skipped > 1 ? 's have' : ' has'} no logged sets and won't be saved. Finish anyway?`)) {
         return prev;
       }
-      const dur = d.started ? Math.max(1, Math.round(((d.ended || Date.now()) - d.started) / 1000)) : undefined;
+      const dur = d.started ? Math.max(1, Math.floor((end - d.started) / 1000)) : undefined;
       const w = {
         id: d.id || `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         date: d.date,
@@ -342,7 +354,7 @@ export function WorkoutProvider({ children }) {
 
   // Settings & cross-slice mutators
   const setUnit = useCallback(unit => updateState(prev => ({ ...prev, unit: unit === 'kg' ? 'kg' : 'lb' })), [updateState]);
-  const setRestAlert = useCallback(sec => updateState(prev => ({ ...prev, restAlert: Number(sec) || 0 })), [updateState]);
+  const setRestAlert = useCallback(sec => updateState(prev => ({ ...prev, restAlert: Number(sec) || 0, draft: prev.draft && quietUntilNow(prev.draft) })), [updateState]);
 
   const saveTemplate = useCallback(tpl => {
     updateState(prev => {
@@ -452,6 +464,9 @@ export function WorkoutProvider({ children }) {
     removeSetFromDraft,
     updateSetField,
     toggleSetDone,
+    changeRest,
+    skipRest,
+    restAlerted,
     groupDraftSupersets,
     ungroupDraftSuperset,
     finishWorkout,
@@ -474,7 +489,7 @@ export function WorkoutProvider({ children }) {
     state, allExercises, kindOf, getHint, resolveSet, toast, toastMsg,
     startDraft, startPlan, startFromTemplate, updateDraftDate, startWorkoutTimer,
     cycleRestAlert, addExerciseToDraft, removeExerciseFromDraft, addSetToDraft,
-    removeSetFromDraft, updateSetField, toggleSetDone, groupDraftSupersets,
+    removeSetFromDraft, updateSetField, toggleSetDone, changeRest, skipRest, restAlerted, groupDraftSupersets,
     ungroupDraftSuperset, finishWorkout, discardDraft, addCustomExercise,
     setUnit, setRestAlert, saveTemplate, deleteTemplate, addBodyMetric,
     deleteBodyMetric, setExerciseNote, savePlanDay, saveOverride, saveNamedPlan,
