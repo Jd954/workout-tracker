@@ -270,7 +270,7 @@ function previewSetValue(s, field) {
 function importPreviewView() {
   const p = ui.importPreview;
   const cards = L.exerciseBlocks(p.ex).map(b => {
-    if (b.type !== 'ss') return previewExCard(b.items[0].ex, b.items[0].i);
+    if (b.type !== 'ss') return `<section class="card">${previewExCard(b.items[0].ex, b.items[0].i)}</section>`;
     return `<section class="card ex ss"><h2>Superset ${esc(b.g)}</h2>
       ${b.items.map(it => previewExCard(it.ex, it.i, `${b.g}${it.ex.n}`)).join('')}</section>`;
   }).join('');
