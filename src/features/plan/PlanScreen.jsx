@@ -1,5 +1,5 @@
 // Owned by slice: plan
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { dayStatus, isPlanned, monthGrid, planFor, weekday } from '../../lib/logic.js';
 import { DAYS, niceDay, today, fieldsFor, targetText } from '../../lib/format.js';
 import { BottomSheet } from '../../components/BottomSheet.jsx';
@@ -9,6 +9,8 @@ import { ScreenshotPlanView } from '../screenshot-plan/ScreenshotPlanView.jsx';
 import { NotesImportView } from '../notes-import/NotesImportView.jsx';
 import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 import './plan.css';
+
+const SharePlanSheet = lazy(() => import('../share-plan/SharePlanSheet.jsx').then(m => ({ default: m.SharePlanSheet })));
 
 const copyDay = day => ({ label: day ? day.label : '', ex: day ? day.ex.map(e => ({ ...e })) : [] });
 const isDate = key => String(key).length === 10;
@@ -22,6 +24,7 @@ export function PlanScreen({ onOpenLog }) {
   const [calDate, setCalDate] = useState(null);
   const [editKey, setEditKey] = useState(null);
   const [pick, setPick] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   if (importing === 'screenshot') return <ScreenshotPlanView onBack={() => setImporting(null)} />;
   if (importing === 'notes') return <NotesImportView onBack={() => setImporting(null)} />;
@@ -79,7 +82,7 @@ export function PlanScreen({ onOpenLog }) {
     <>
       <div className="row head">
         <h1>Plan</h1>
-        <button type="button" className="link" onClick={() => setImporting('screenshot')}>Import</button>
+        <span className="head-right"><button type="button" className="link" onClick={() => setShareOpen(true)}>Share plan</button><button type="button" className="link" onClick={() => setImporting('screenshot')}>Import</button></span>
       </div>
       <div className="seg" style={{ marginBottom: 12 }}>
         <button type="button" aria-pressed={seg === 'templates'} onClick={() => setSeg('templates')}>Templates</button>
@@ -236,6 +239,7 @@ export function PlanScreen({ onOpenLog }) {
       <ExercisePickerSheet open={pick} onClose={() => setPick(false)} onPick={name => {
         patchEdit({ ex: [...editDay.ex, { name, sets: '', w: '', r: '', m: '', d: '' }] });
       }} />
+      {shareOpen && <Suspense fallback={null}><SharePlanSheet open={shareOpen} onClose={() => setShareOpen(false)} /></Suspense>}
     </>
   );
 }

@@ -2,7 +2,12 @@ import { convert } from '../../lib/logic.js';
 import { fieldsFor } from '../../lib/format.js';
 import { useWorkoutStore } from '../../store/useWorkoutStore.jsx';
 
-const show = v => (v === null || v === undefined || v === '' ? '' : String(Math.round(v * 10) / 10));
+const show = v => {
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'string' && /^\d+\s*-\s*\d+$/.test(v.trim())) return v.trim();
+  const n = Math.round(Number(v) * 10) / 10;
+  return Number.isFinite(n) ? String(n) : '';
+};
 
 // Previous session's set at the same index, e.g. "135×8".
 export function previousText(kind, prev, j, unit) {
