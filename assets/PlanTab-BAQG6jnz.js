@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./PlanScreen-CgZn5dN0.js","./index-D69SadJt.js","./BottomSheet-ZivFIDw-.js","./ExercisePickerSheet-fzV7aAK3.js"])))=>i.map(i=>d[i]);
+import{u as r,P as n,z as t,_ as l}from"./index-D69SadJt.js";const a=t(()=>l(()=>import("./PlanScreen-CgZn5dN0.js"),__vite__mapDeps([0,1,2,3]),import.meta.url).then(e=>({default:e.PlanScreen})));function _({onOpenLog:e}){return r(n,{fallback:null,children:r(a,{onOpenLog:e})})}export{_ as PlanTab};
